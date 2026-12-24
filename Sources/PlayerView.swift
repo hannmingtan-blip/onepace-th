@@ -126,7 +126,8 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
                 status = "เชื่อมต่อ \(stream.host ?? "")\(stream.path)"
                 let media = VLCMedia(url: stream)
                 media.addOptions([
-                    "network-caching": 5000,
+                    "network-caching": 1500,
+                    "http-reconnect": true,
                     "http-user-agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15",
                 ])
                 player.media = media
@@ -170,7 +171,7 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     nonisolated func mediaPlayerStateChanged(_ aNotification: Notification) {
         Task { @MainActor in
             playing = player.isPlaying
-            status = "VLC state: \(player.state.rawValue)"
+            status = player.state == .buffering ? "กำลังบัฟเฟอร์ Buffering…" : "VLC state: \(player.state.rawValue)"
             if player.state == .playing { loading = false }
             if player.state == .error {
                 error = "Stream error"
