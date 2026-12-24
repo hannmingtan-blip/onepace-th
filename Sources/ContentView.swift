@@ -53,11 +53,27 @@ struct ContentView: View {
                             .buttonStyle(.plain)
                         }
                     }
-                    ForEach(filteredArcs) { arc in
-                        NavigationLink(value: arc.name) {
-                            ArcRow(arc: arc)
+                    if search.isEmpty, let hero = heroArc {
+                        HeroBillboard(arc: hero)
+                    }
+                    ForEach(sagas, id: \.name) { saga in
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(saga.name)
+                                .font(.title3.bold()).foregroundStyle(.white)
+                                .padding(.horizontal, 4)
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                LazyHStack(alignment: .top, spacing: 12) {
+                                    ForEach(saga.arcs) { arc in
+                                        NavigationLink(value: arc.name) {
+                                            PosterCard(arc: arc)
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                                .padding(.vertical, 4)
+                            }
                         }
-                        .buttonStyle(.plain)
+                        .padding(.top, 8)
                     }
                 }
                 .padding(.horizontal, 20)
@@ -108,6 +124,22 @@ struct ContentView: View {
             .prefix(30).map { $0 }
     }
 
+    private var heroArc: Arc? {
+        catalog.arcs.last { $0.name == "Egghead" } ?? catalog.arcs.last
+    }
+
+    private var sagas: [(name: String, arcs: [Arc])] {
+        let order = ["East Blue", "Arabasta", "Skypiea", "Water Seven",
+                     "Thriller Bark", "Summit War", "Fishman Island",
+                     "Dressrosa", "Four Emperors", "Final Saga", "Specials"]
+        let grouped = Dictionary(grouping: filteredArcs) {
+            Posters.saga(for: $0.name)
+        }
+        return order.compactMap { name in
+            grouped[name].map { (name, $0) }
+        }
+    }
+
     private var filteredArcs: [Arc] {
         guard !search.isEmpty else { return catalog.arcs }
         return catalog.arcs.filter { $0.name.localizedCaseInsensitiveContains(search) }
@@ -130,6 +162,22 @@ enum Posters {
         "Punk Hazard": 30, "Dressrosa": 31, "Zou": 32,
         "Whole Cake Island": 33, "Reverie": 34, "Wano": 35, "Egghead": 36
     ]
+
+    static func saga(for arcName: String) -> String {
+        switch parts[arcName] ?? 0 {
+        case 0: return "Specials"
+        case 1...8: return "East Blue"
+        case 9...14: return "Arabasta"
+        case 15...16: return "Skypiea"
+        case 17...20: return "Water Seven"
+        case 21: return "Thriller Bark"
+        case 22...27: return "Summit War"
+        case 28...29: return "Fishman Island"
+        case 30...31: return "Dressrosa"
+        case 32...35: return "Four Emperors"
+        default: return "Final Saga"
+        }
+    }
 
     static func url(for arcName: String, width: Int = 240) -> URL? {
         guard let part = parts[arcName] else { return nil }
@@ -250,5 +298,92 @@ struct DownloadButton: View {
             }
             .buttonStyle(.plain)
         }
+    }
+}
+
+
+/// Netflix-style hero billboard with Liquid Glass actions.
+struct HeroBillboard: View {
+    let arc: Arc
+
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            AsyncImage(url: Posters.url(for: arc.name, width: 900)) { image in
+                image.resizable().aspectRatio(contentMode: .fill)
+            } placeholder: {
+                Color.white.opacity(0.08)
+            }
+            .frame(height: 420)
+            .frame(maxWidth: .infinity)
+            .clipped()
+            LinearGradient(colors: [.clear, .black.opacity(0.85)],
+                           startPoint: .center, endPoint: .bottom)
+            VStack(alignment: .leading, spacing: 10) {
+                Text("ONE PACE").font(.caption.bold()).tracking(3)
+                    .foregroundStyle(.red)
+                Text(arc.name).font(.largeTitle.bold()).foregroundStyle(.white)
+                Text("\(arc.episodes.count) ตอน · เสียงญี่ปุ่น · ซับไทย")
+                    .font(.subheadline).foregroundStyle(.white.opacity(0.85))
+                HStack(spacing: 12) {
+                    if let first = arc.episodes.first {
+                        NavigationLink {
+                            PlayerView(queue: arc.episodes)
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "play.fill")
+                                Text("เล่น Play").bold()
+                            }
+                            .foregroundStyle(.black)
+                            .padding(.horizontal, 26).padding(.vertical, 12)
+                            .background(.white, in: RoundedRectangle(cornerRadius: 10))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    NavigationLink(value: arc.name) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "info.circle")
+                            Text("ตอนทั้งหมด Episodes").bold()
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 20).padding(.vertical, 12)
+                        .glassCapsule()
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(20)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 20))
+    }
+}
+
+/// Netflix shelf poster card with glass caption + progress.
+struct PosterCard: View {
+    let arc: Arc
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            AsyncImage(url: Posters.url(for: arc.name, width: 360)) { image in
+                image.resizable().aspectRatio(contentMode: .fill)
+            } placeholder: {
+                Color.white.opacity(0.08)
+            }
+            .frame(width: 132, height: 188)
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+            Text(arc.name)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+            Text("\(arc.episodes.count) ตอน")
+                .font(.caption).foregroundStyle(.white.opacity(0.55))
+            let watched = arc.episodes.filter { Library.isWatched($0) }.count
+            if watched > 0 {
+                ProgressView(value: Double(watched),
+                             total: Double(max(arc.episodes.count, 1)))
+                    .tint(.red)
+                    .frame(width: 132)
+            }
+        }
+        .frame(width: 132)
     }
 }
