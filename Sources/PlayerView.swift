@@ -686,14 +686,15 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     /// name, else a 60-120s chapter starting in the first 3 minutes.
     func detectIntro() {
         let chapters = player.chapterDescriptions(ofTitle: 0)
-        self.chapters = chapters.map {
-            ($0.timeOffset.intValue / 1000, $0.durationTime.intValue / 1000,
-             $0.name ?? "")
+        self.chapters = chapters.map { ch in
+            (start: Int(ch.timeOffset.intValue) / 1000,
+             duration: Int(ch.durationTime.intValue) / 1000,
+             name: ch.name ?? "")
         }
         for ch in chapters {
             let name = (ch.name ?? "").lowercased()
-            let start = ch.timeOffset.intValue / 1000
-            let dur = ch.durationTime.intValue / 1000
+            let start = Int(ch.timeOffset.intValue) / 1000
+            let dur = Int(ch.durationTime.intValue) / 1000
             let named = name.contains("opening") || name == "op"
                 || name.contains("intro") || name.contains("theme")
             let shaped = start < 180 && dur >= 60 && dur <= 130
@@ -780,7 +781,7 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     nonisolated func mediaPlayerTimeChanged(_ aNotification: Notification) {
         Task { @MainActor in
             timeText = player.time.stringValue
-            elapsed = player.time.intValue / 1000
+            elapsed = Int(player.time.intValue) / 1000
             if let len = player.media?.length {
                 durationText = len.stringValue
                 let remain = max(0, len.intValue - player.time.intValue)
