@@ -131,8 +131,7 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
 
     private func attachThaiSubs(_ ep: Episode) {
         let name = ep.id.replacingOccurrences(of: "|", with: "-")
-        if let url = Bundle.main.url(forResource: name, withExtension: "ass",
-                                      subdirectory: "thai") {
+        if let url = Bundle.main.url(forResource: name, withExtension: "ass") {
             player.addPlaybackSlave(url, type: .subtitle, enforce: true)
         }
     }
