@@ -23,7 +23,6 @@ struct Arc: Identifiable, Hashable {
 enum ThaiSubs {
     static func hasThai(_ ep: Episode) -> Bool {
         let name = ep.id.replacingOccurrences(of: "|", with: "-")
-        return Bundle.main.url(forResource: name, withExtension: "ass",
-                               subdirectory: "thai") != nil
+        return Bundle.main.url(forResource: name, withExtension: "ass") != nil
     }
 }
