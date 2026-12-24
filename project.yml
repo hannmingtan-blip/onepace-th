@@ -3,12 +3,19 @@ options:
   bundleIdPrefix: app.onepaceth
   deploymentTarget:
     iOS: "16.0"
+packages:
+  VLCKit:
+    url: https://code.videolan.org/videolan/VLCKit.git
+    branch: master
 targets:
   OnePaceTH:
     type: application
     platform: iOS
     sources:
       - Sources
+    dependencies:
+      - package: VLCKit
+        product: VLCKit
     info:
       path: Sources/Info.plist
       properties:
@@ -18,6 +25,8 @@ targets:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
+        UIBackgroundModes:
+          - audio
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
     settings:
