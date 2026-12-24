@@ -483,6 +483,12 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         let name = ep.id.replacingOccurrences(of: "|", with: "-")
         if let url = Bundle.main.url(forResource: name, withExtension: "ass") {
             _ = player.addPlaybackSlave(url, type: .subtitle, enforce: true)
+        } else {
+            // No Thai yet for this arc: default to English, never a
+            // random embedded track (e.g. Spanish).
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+                self?.setSubtitleMode("english")
+            }
         }
     }
 
