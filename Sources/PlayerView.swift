@@ -155,7 +155,7 @@ struct PlayerView: View {
                                 .background(.white, in: RoundedRectangle(cornerRadius: 12))
                             }
                             .buttonStyle(PressScaleStyle())
-                        } else if !introSkipped && model.elapsed >= 5 && model.elapsed < 150 {
+                        } else if !introSkipped && model.elapsed >= model.introStart && model.elapsed < model.introEnd {
                             Button {
                                 introSkipped = true; model.skipIntro(); pokeControls()
                             } label: {
@@ -408,6 +408,8 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     @Published var error: String?
     @Published var ended = false
     @Published var elapsed: Int = 0
+    @Published var introStart: Int = 5
+    @Published var introEnd: Int = 150
     @Published var status = "กำลังโหลด Loading…"
     private var started = false
 
@@ -462,6 +464,7 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
                     guard let self else { return }
                     self.selectJapaneseAudio()
                     self.attachThaiSubs(ep)
+                    self.detectIntro()
                     let resume = Library.fraction(ep)
                     if resume > 0.02 && resume < 0.9 {
                         self.player.position = resume
@@ -524,12 +527,27 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         }
     }
 
-    func skipIntro() {
-        if player.numberOfChapters(forTitle: 0) > 1 {
-            player.nextChapter()
-        } else {
-            player.jumpForward(90)
+    /// Smart intro detection from MKV chapters: opening chapter by
+    /// name, else a 60-120s chapter starting in the first 3 minutes.
+    func detectIntro() {
+        let chapters = player.chapterDescriptions(ofTitle: 0)
+        for ch in chapters {
+            let name = (ch.name ?? "").lowercased()
+            let start = ch.timeOffset.intValue / 1000
+            let dur = ch.durationTime.intValue / 1000
+            let named = name.contains("opening") || name == "op"
+                || name.contains("intro") || name.contains("theme")
+            let shaped = start < 180 && dur >= 60 && dur <= 130
+            if named || shaped {
+                introStart = start
+                introEnd = start + dur
+                return
+            }
         }
+    }
+
+    func skipIntro() {
+        player.time = VLCTime(int: Int32(introEnd * 1000))
     }
 
     func playNext(_ ep: Episode) {
