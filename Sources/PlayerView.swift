@@ -21,7 +21,6 @@ struct PlayerView: View {
             Color.black.ignoresSafeArea()
             VLCVideoView(player: model.player)
                 .ignoresSafeArea()
-                .onTapGesture { toggleControls() }
 
             if model.loading {
                 VStack(spacing: 10) {
@@ -132,7 +131,17 @@ struct PlayerView: View {
                 .transition(.opacity)
             }
         }
+        .contentShape(Rectangle())
+        .onTapGesture { toggleControls() }
         .navigationBarHidden(true)
+        .onChange(of: model.playing) { _, isPlaying in
+            if !isPlaying {
+                hideTask?.cancel()
+                withAnimation(.easeInOut(duration: 0.25)) { showControls = true }
+            } else {
+                pokeControls()
+            }
+        }
         .onAppear { model.start(episode); pokeControls() }
         .onDisappear { model.stop() }
     }
@@ -188,7 +197,7 @@ struct PlayerView: View {
     private func pokeControls() {
         hideTask?.cancel()
         hideTask = Task {
-            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
             if !Task.isCancelled && model.playing && !scrubbing {
                 withAnimation(.easeInOut(duration: 0.4)) { showControls = false }
             }
