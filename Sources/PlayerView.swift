@@ -65,23 +65,24 @@ struct PlayerView: View {
                 VStack {
                     // Top bar: floating glass clusters
                     HStack(alignment: .top) {
-                        HStack(spacing: 10) {
+                        HStack(spacing: 12) {
                             Button { dismiss() } label: {
-                                Image(systemName: "chevron.left")
+                                Image(systemName: "xmark")
                                     .font(.headline)
-                                    .frame(width: 36, height: 36)
+                                    .frame(width: 48, height: 48)
+                                    .glassCircle()
                             }
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(episode.title).font(.subheadline.bold())
-                                Text(tr("ซับไทย", "Thai subs", lang)).font(.caption2).opacity(0.7)
+                                    .shadow(color: .black.opacity(0.5), radius: 4)
+                                Text(tr("ซับไทย", "Thai subs", lang)).font(.caption2).opacity(0.85)
+                                    .shadow(color: .black.opacity(0.5), radius: 4)
                             }
                         }
-                        .padding(.horizontal, 14).padding(.vertical, 8)
-                        .glassCapsule()
 
                         Spacer()
 
-                        HStack(spacing: 4) {
+                        HStack(spacing: 10) {
                             Menu {
                                 ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0], id: \.self) { rate in
                                     Button("\(rate, specifier: "%g")×") { model.setRate(Float(rate)) }
@@ -89,12 +90,14 @@ struct PlayerView: View {
                             } label: {
                                 Text("\(model.rate, specifier: "%g")×")
                                     .font(.subheadline.bold())
-                                    .frame(width: 52, height: 36)
+                                    .frame(width: 48, height: 48)
+                                    .glassCircle()
                             }
                             Button { model.startPiP() } label: {
                                 Image(systemName: "pip.enter")
                                     .font(.headline)
-                                    .frame(width: 44, height: 36)
+                                    .frame(width: 48, height: 48)
+                                    .glassCircle()
                             }
                             Menu {
                                 Button("ซับไทย Thai") { model.setSubtitleMode("thai") }
@@ -106,11 +109,10 @@ struct PlayerView: View {
                             } label: {
                                 Image(systemName: "captions.bubble")
                                     .font(.headline)
-                                    .frame(width: 44, height: 36)
+                                    .frame(width: 48, height: 48)
+                                    .glassCircle()
                             }
                         }
-                        .padding(.horizontal, 8).padding(.vertical, 8)
-                        .glassCapsule()
                     }
                     .foregroundStyle(.white)
                     .padding(.horizontal, 20)
@@ -189,11 +191,9 @@ struct PlayerView: View {
                         }
                     }
                     .foregroundStyle(.white)
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 16)
-                    .glassCapsule()
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 20)
+                    .shadow(color: .black.opacity(0.6), radius: 4)
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, 24)
                 }
                 .transition(.opacity.combined(with: .scale(scale: 0.98)))
             }
