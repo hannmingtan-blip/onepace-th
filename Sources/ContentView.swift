@@ -29,7 +29,7 @@ struct ContentView: View {
                 }
             }
             .navigationDestination(for: Episode.self) { ep in
-                PlayerView(episode: ep)
+                PlayerView(queue: [ep])
             }
             .overlay {
                 if catalog.loading { ProgressView().tint(.white) }
@@ -125,8 +125,10 @@ struct EpisodeListView: View {
                 .frame(maxWidth: .infinity)
                 .clipped()
 
-                ForEach(arc.episodes) { ep in
-                    NavigationLink(value: ep) {
+                ForEach(Array(arc.episodes.enumerated()), id: \.element.id) { index, ep in
+                    NavigationLink {
+                        PlayerView(queue: Array(arc.episodes[index...]))
+                    } label: {
                         HStack(spacing: 16) {
                             Text("\(ep.number)")
                                 .font(.title3.bold().monospacedDigit())
