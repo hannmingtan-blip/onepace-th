@@ -64,3 +64,8 @@ final class Downloads: ObservableObject {
         objectWillChange.send()
     }
 }
+
+/// UI language: "th" or "en" (UserDefaults "opth-lang").
+func tr(_ th: String, _ en: String, _ lang: String) -> String {
+    lang == "en" ? en : th
+}
