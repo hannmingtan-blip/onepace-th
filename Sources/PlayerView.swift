@@ -134,7 +134,7 @@ struct PlayerView: View {
         .contentShape(Rectangle())
         .onTapGesture { toggleControls() }
         .navigationBarHidden(true)
-        .onChange(of: model.playing) { _, isPlaying in
+        .onChange(of: model.playing) { isPlaying in
             if !isPlaying {
                 hideTask?.cancel()
                 withAnimation(.easeInOut(duration: 0.25)) { showControls = true }
