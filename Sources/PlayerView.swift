@@ -52,6 +52,17 @@ struct PlayerView: View {
                 .foregroundStyle(.white)
                 .padding(.horizontal, 20)
                 Spacer()
+                HStack(spacing: 12) {
+                    Text(model.timeText).font(.caption.monospacedDigit())
+                    Slider(value: Binding(
+                        get: { model.position },
+                        set: { model.seek(to: $0) }
+                    ), in: 0...1)
+                    .tint(.white)
+                    Text(model.durationText).font(.caption.monospacedDigit())
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 26)
                 HStack(spacing: 28) {
                     Button { model.togglePlay() } label: {
                         Image(systemName: model.playing ? "pause.fill" : "play.fill")
@@ -63,7 +74,6 @@ struct PlayerView: View {
                     Button { model.jump(10) } label: {
                         Image(systemName: "goforward.10").font(.title3)
                     }
-                    Text(model.timeText).font(.subheadline.monospacedDigit())
                     Spacer()
                 }
                 .foregroundStyle(.white)
@@ -95,6 +105,8 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     @Published var playing = false
     @Published var rate: Float = 1
     @Published var timeText = "0:00"
+    @Published var durationText = "--:--"
+    @Published var position: Double = 0
     @Published var error: String?
     @Published var status = "กำลังโหลด Loading…"
     private var started = false
@@ -145,6 +157,11 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         }
     }
 
+    func seek(to fraction: Double) {
+        position = fraction
+        player.position = Float(fraction)
+    }
+
     func togglePlay() { player.isPlaying ? player.pause() : player.play() }
     func jump(_ seconds: Int32) { if seconds >= 0 { player.jumpForward(seconds) } else { player.jumpBackward(-seconds) } }
     func setRate(_ r: Float) { rate = r; player.rate = r }
@@ -164,8 +181,9 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
 
     nonisolated func mediaPlayerTimeChanged(_ aNotification: Notification) {
         Task { @MainActor in
-            let t = player.time
-            timeText = t.stringValue
+            timeText = player.time.stringValue
+            if let len = player.media?.length { durationText = len.stringValue }
+            position = Double(player.position)
         }
     }
 }
