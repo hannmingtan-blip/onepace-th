@@ -7,15 +7,19 @@ struct PlayerView: View {
     let episode: Episode
     @StateObject private var model = PlayerModel()
     @Environment(\.dismiss) private var dismiss
+    @State private var showControls = true
+    @State private var hideTask: Task<Void, Never>?
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
             VLCVideoView(player: model.player)
                 .ignoresSafeArea()
+                .onTapGesture { toggleControls() }
+
             if model.loading {
                 VStack(spacing: 10) {
-                    ProgressView().tint(.white)
+                    ProgressView().tint(.white).scaleEffect(1.4)
                     Text(model.status).font(.footnote).foregroundStyle(.white.opacity(0.7))
                 }
             }
@@ -28,62 +32,110 @@ struct PlayerView: View {
                 .foregroundStyle(.white)
                 .padding()
             }
-            VStack {
-                HStack {
-                    Button { dismiss() } label: {
-                        Image(systemName: "chevron.left")
-                            .font(.headline)
-                            .frame(width: 40, height: 40)
+
+            if showControls {
+                // Top gradient + bar
+                VStack {
+                    HStack(spacing: 12) {
+                        Button { dismiss() } label: {
+                            Image(systemName: "chevron.left")
+                                .font(.headline)
+                                .frame(width: 42, height: 42)
+                                .background(.ultraThinMaterial, in: Circle())
+                        }
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(episode.title).font(.headline)
+                            Text("One Pace TH · ซับไทย").font(.caption).opacity(0.7)
+                        }
+                        Spacer()
+                        Menu {
+                            ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0], id: \.self) { rate in
+                                Button("\(rate, specifier: "%g")×") { model.setRate(Float(rate)) }
+                            }
+                        } label: {
+                            Text("\(model.rate, specifier: "%g")×")
+                                .font(.subheadline.bold())
+                                .padding(.horizontal, 14).frame(height: 42)
+                                .background(.ultraThinMaterial, in: Capsule())
+                        }
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 8)
+                    Spacer()
+                }
+                .background(
+                    LinearGradient(colors: [.black.opacity(0.55), .clear],
+                                   startPoint: .top, endPoint: .center)
+                        .ignoresSafeArea()
+                        .allowsHitTesting(false)
+                )
+
+                // Centre transport controls
+                HStack(spacing: 44) {
+                    Button { model.jump(-10); pokeControls() } label: {
+                        Image(systemName: "gobackward.10")
+                            .font(.system(size: 34))
+                            .frame(width: 64, height: 64)
                             .background(.ultraThinMaterial, in: Circle())
                     }
-                    Text(episode.title).font(.headline)
-                    Spacer()
-                    Menu {
-                        ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0], id: \.self) { rate in
-                            Button("\(rate, specifier: "%g")×") { model.setRate(Float(rate)) }
-                        }
-                    } label: {
-                        Text("\(model.rate, specifier: "%g")×")
-                            .font(.subheadline.bold())
-                            .padding(.horizontal, 14).frame(height: 40)
-                            .background(.ultraThinMaterial, in: Capsule())
-                    }
-                }
-                .foregroundStyle(.white)
-                .padding(.horizontal, 20)
-                Spacer()
-                HStack(spacing: 12) {
-                    Text(model.timeText).font(.caption.monospacedDigit())
-                    Slider(value: Binding(
-                        get: { model.position },
-                        set: { model.seek(to: $0) }
-                    ), in: 0...1)
-                    .tint(.white)
-                    Text(model.durationText).font(.caption.monospacedDigit())
-                }
-                .foregroundStyle(.white)
-                .padding(.horizontal, 26)
-                HStack(spacing: 28) {
-                    Button { model.togglePlay() } label: {
+                    Button { model.togglePlay(); pokeControls() } label: {
                         Image(systemName: model.playing ? "pause.fill" : "play.fill")
-                            .font(.title2)
+                            .font(.system(size: 40))
+                            .frame(width: 84, height: 84)
+                            .background(.ultraThinMaterial, in: Circle())
                     }
-                    Button { model.jump(-10) } label: {
-                        Image(systemName: "gobackward.10").font(.title3)
+                    Button { model.jump(10); pokeControls() } label: {
+                        Image(systemName: "goforward.10")
+                            .font(.system(size: 34))
+                            .frame(width: 64, height: 64)
+                            .background(.ultraThinMaterial, in: Circle())
                     }
-                    Button { model.jump(10) } label: {
-                        Image(systemName: "goforward.10").font(.title3)
-                    }
-                    Spacer()
                 }
                 .foregroundStyle(.white)
-                .padding(.horizontal, 26)
-                .padding(.bottom, 22)
+
+                // Bottom scrubber
+                VStack {
+                    Spacer()
+                    HStack(spacing: 12) {
+                        Text(model.timeText).font(.caption.monospacedDigit())
+                        Slider(value: Binding(
+                            get: { model.position },
+                            set: { model.seek(to: $0); pokeControls() }
+                        ), in: 0...1)
+                        .tint(.white)
+                        Text(model.durationText).font(.caption.monospacedDigit())
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 26)
+                    .padding(.bottom, 26)
+                }
+                .background(
+                    LinearGradient(colors: [.clear, .black.opacity(0.55)],
+                                   startPoint: .center, endPoint: .bottom)
+                        .ignoresSafeArea()
+                        .allowsHitTesting(false)
+                )
             }
         }
         .navigationBarHidden(true)
-        .onAppear { model.start(episode) }
+        .onAppear { model.start(episode); pokeControls() }
         .onDisappear { model.stop() }
+    }
+
+    private func toggleControls() {
+        withAnimation(.easeInOut(duration: 0.25)) { showControls.toggle() }
+        if showControls { pokeControls() }
+    }
+
+    private func pokeControls() {
+        hideTask?.cancel()
+        hideTask = Task {
+            try? await Task.sleep(nanoseconds: 3_500_000_000)
+            if !Task.isCancelled && model.playing {
+                withAnimation(.easeInOut(duration: 0.25)) { showControls = false }
+            }
+        }
     }
 }
 
