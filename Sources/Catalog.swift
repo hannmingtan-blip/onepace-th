@@ -71,7 +71,11 @@ final class Catalog: ObservableObject {
         req.httpMethod = "HEAD"
         req.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
         let (_, response) = try await URLSession.shared.data(for: req)
+        if let http = response as? HTTPURLResponse, http.statusCode >= 400 {
+            throw URLError(.fileDoesNotExist)
+        }
         guard let final = response.url,
+              final.host?.contains("pixeldrain") == true,
               let id = final.pathComponents.last, !id.isEmpty else {
             throw URLError(.badServerResponse)
         }
