@@ -148,13 +148,21 @@ def load_by_hand():
         return dict(l.rstrip("\n").split("|", 1) for l in fh if "|" in l)
 
 
-def retranslated(path, english):
-    """One Thai line per unique kept English event, in script_lines() order."""
+def read_retranslated(path):
+    """The lines, and the English file named by an optional first "# " line."""
     with open(path, encoding="utf-8") as fh:
         lines = fh.read().splitlines()
+    if lines[0].startswith("# "):
+        return lines[1:], lines[0][2:]
+    return lines, None
+
+
+def retranslated(path, english):
+    """One Thai line per unique kept English event, in script_lines() order."""
+    lines, _ = read_retranslated(path)
     source = script_lines(english)
     if len(lines) != len(source):
-        sys.exit(f"{path}: {len(lines)} lines, expected {len(source)}")
+        raise ValueError(f"{path}: {len(lines)} lines, expected {len(source)}")
     return [(s, e, k, t) for (s, e, k, _), t in zip(source, lines)]
 
 
@@ -216,10 +224,16 @@ def build(job):
     name, thai_path, sources, out_path = job
     stats = collections.Counter()
     thai = thai_events(thai_path) if os.path.exists(thai_path) else []
+    fresh = os.path.join(HERE, "retranslated", name + ".txt")
+    if os.path.exists(fresh):
+        wanted = read_retranslated(fresh)[1]
+        if wanted:
+            sources = [p for p in sources if os.path.basename(p) == wanted]
+            if not sources:
+                raise ValueError(f"{fresh}: no English file {wanted}")
     times = {(s, e) for s, e, _ in thai}
     english = max((ass_events(p) for p in sources),
                   key=lambda c: len(times & {(e["Start"], e["End"]) for e in c}))
-    fresh = os.path.join(HERE, "retranslated", name + ".txt")
     missing = []
     if os.path.exists(fresh):
         rows = retranslated(fresh, english)

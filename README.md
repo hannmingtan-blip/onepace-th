@@ -26,7 +26,8 @@ corrects names and applies `tools/by_hand.txt`. Lines it could not use are
 printed as JSON.
 
 To retranslate an episode, add `tools/retranslated/<arc>-<episode>.txt` with one
-Thai line per entry of `script_lines()`, in order.
+Thai line per entry of `script_lines()`, in order. If an episode has two English
+scripts, start the file with `# <name of the one used>`.
 
 ## Credits
 
