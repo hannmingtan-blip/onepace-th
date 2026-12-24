@@ -12,7 +12,7 @@ struct ContentView: View {
                 LazyVStack(alignment: .leading, spacing: 10) {
                     if let last = continueEpisode {
                         VStack(alignment: .leading, spacing: 10) {
-                            Text("ดูต่อ Continue watching")
+                            Text("ดูต่อ")
                                 .font(.title3.bold()).foregroundStyle(.white)
                             NavigationLink {
                                 PlayerView(queue: queueFrom(last))
@@ -81,7 +81,7 @@ struct ContentView: View {
             }
             .background(Color.black)
             .navigationTitle("One Pace TH")
-            .searchable(text: $search, prompt: "ค้นหาภาค Search arcs")
+            .searchable(text: $search, prompt: "ค้นหา")
             .navigationDestination(for: String.self) { arcName in
                 if let arc = catalog.arcs.first(where: { $0.name == arcName }) {
                     EpisodeListView(arc: arc)
@@ -313,14 +313,12 @@ struct HeroBillboard: View {
             } placeholder: {
                 Color.white.opacity(0.08)
             }
-            .frame(height: 420)
+            .frame(height: 380)
             .frame(maxWidth: .infinity)
             .clipped()
             LinearGradient(colors: [.clear, .black.opacity(0.85)],
                            startPoint: .center, endPoint: .bottom)
             VStack(alignment: .leading, spacing: 10) {
-                Text("ONE PACE").font(.caption.bold()).tracking(3)
-                    .foregroundStyle(.red)
                 Text(arc.name).font(.largeTitle.bold()).foregroundStyle(.white)
                 Text("\(arc.episodes.count) ตอน · เสียงญี่ปุ่น · ซับไทย")
                     .font(.subheadline).foregroundStyle(.white.opacity(0.85))
@@ -331,7 +329,7 @@ struct HeroBillboard: View {
                         } label: {
                             HStack(spacing: 8) {
                                 Image(systemName: "play.fill")
-                                Text("เล่น Play").bold()
+                                Text("เล่น").bold()
                             }
                             .foregroundStyle(.black)
                             .padding(.horizontal, 26).padding(.vertical, 12)
@@ -342,7 +340,7 @@ struct HeroBillboard: View {
                     NavigationLink(value: arc.name) {
                         HStack(spacing: 8) {
                             Image(systemName: "info.circle")
-                            Text("ตอนทั้งหมด Episodes").bold()
+                            Text("ตอนทั้งหมด").bold()
                         }
                         .foregroundStyle(.white)
                         .padding(.horizontal, 20).padding(.vertical, 12)
