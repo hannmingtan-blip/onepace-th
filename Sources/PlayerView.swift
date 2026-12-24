@@ -22,6 +22,7 @@ struct PlayerView: View {
     var body: some View {
         GeometryReader { geo in
             let wide = geo.size.width > geo.size.height
+            let small = geo.size.width < 500
             ZStack {
                 VideoSurface(model: model).ignoresSafeArea()
                 gestures.ignoresSafeArea()
@@ -37,6 +38,8 @@ struct PlayerView: View {
                 .padding(.horizontal, wide ? 12 : 16)
                 .padding(.vertical, 8)
             }
+            .onAppear { model.smallPicture = small }
+            .onChange(of: small) { model.smallPicture = $0 }
         }
         .background(Color.black.ignoresSafeArea())
         .foregroundStyle(.white)
@@ -188,7 +191,8 @@ struct PlayerView: View {
                     pill(tr("ตอนต่อไป", "Next Episode", lang), "forward.end.fill", playNext)
                 }
             }
-            if controls {
+            // Hidden, not removed: removing it would close an open menu.
+            VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .bottom, spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("\(episode.arcName(lang)) · \(episode.label(lang))")
@@ -206,6 +210,9 @@ struct PlayerView: View {
                 }
                 scrubber
             }
+            .opacity(controls ? 1 : 0)
+            .allowsHitTesting(controls)
+            .accessibilityHidden(!controls)
         }
         .padding(.bottom, wide ? 4 : 12)
     }

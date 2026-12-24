@@ -81,46 +81,55 @@ final class ScreenTests: XCTestCase {
         print("STARTUP SECONDS \(Date().timeIntervalSince(began))")
         sleep(5)
         shot("p2-playing")
-        showControls()
-        print("SUBTITLE \(app.buttons["tracks"].value ?? "nil")")
-        XCTAssertEqual(app.buttons["tracks"].value as? String, "ไทย", "Thai subtitles are not on")
-        showControls()
+        // Paused, the controls stay, however slow this Mac is.
+        setPlaying(false)
         shot("p3-portrait")
         checkFits("portrait")
+        print("SUBTITLE \(app.buttons["tracks"].value ?? "nil")")
+        XCTAssertEqual(app.buttons["tracks"].value as? String, "ไทย", "Thai subtitles are not on")
         let first = position.value as? String ?? "none"
+        setPlaying(true)
         sleep(4)
-        showControls()
+        setPlaying(false)
         let second = position.value as? String ?? "none"
         print("POSITION \(first) -> \(second)")
         XCTAssertNotEqual(first, second, "video is not moving")
-        XCTAssertNotEqual(second, "0:00")
         XCTAssertFalse(second.hasPrefix("0:"), "did not resume: \(second)")
 
-        showControls()
         app.buttons["rotate"].tap()
-        sleep(3)
-        showControls()
+        sleep(4)
         shot("p4-landscape")
         checkFits("landscape")
-        showControls()
-        app.buttons["tracks"].tap()
-        sleep(1)
+        // A menu must stay open while playing, after the controls have faded.
+        let tracks = app.buttons["tracks"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        centre.tap()
+        tracks.tap()
+        sleep(7)
         shot("p5-tracks")
+        XCTAssertTrue(app.buttons["อังกฤษ"].firstMatch.exists, "menu closed by itself")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.3)).tap()
         sleep(6)
         shot("p6-subtitles")
         sleep(5)
         shot("p7-subtitles")
-        showControls()
+        setPlaying(false)
         app.buttons["close"].tap()
         sleep(2)
         shot("p8-closed")
         XCTAssertTrue(app.buttons["play"].waitForExistence(timeout: 5))
     }
 
-    private func showControls() {
-        if app.buttons["close"].exists { return }
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
-        _ = app.buttons["close"].waitForExistence(timeout: 3)
+    private var centre: XCUICoordinate { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)) }
+
+    /// The centre is the play button when the controls are up, and brings them
+    /// up when they are not.
+    private func setPlaying(_ playing: Bool) {
+        for _ in 0..<8 {
+            let button = app.buttons["play-pause"]
+            if button.exists, button.label == (playing ? "หยุดชั่วคราว" : "เล่น") { return }
+            centre.tap()
+            usleep(700_000)
+        }
+        XCTFail("could not \(playing ? "play" : "pause")")
     }
 }

@@ -15,6 +15,14 @@ extension View {
     }
 }
 
+extension View {
+    /// iOS 26 fades content under its floating buttons. Earlier versions need
+    /// their usual bar, which appears once the page is scrolled.
+    @ViewBuilder func clearBarOverArtwork() -> some View {
+        if #available(iOS 26.0, *) { toolbarBackground(.hidden, for: .navigationBar) } else { self }
+    }
+}
+
 /// Text that follows the app's language setting.
 struct L: View {
     let th: String, en: String

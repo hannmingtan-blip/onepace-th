@@ -55,7 +55,7 @@ struct HomeView: View {
                         .accessibilityIdentifier("settings")
                 }
             }
-            .toolbarBackground(.hidden, for: .navigationBar)
+            .clearBarOverArtwork()
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: Arc.self) { ArcView(arc: $0) }
             .sheet(isPresented: $showSettings) { SettingsView() }
@@ -183,7 +183,7 @@ struct ArcView: View {
         }
         .background(Color.black)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(.hidden, for: .navigationBar)
+        .clearBarOverArtwork()
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 Menu {

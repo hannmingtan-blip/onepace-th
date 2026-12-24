@@ -37,8 +37,11 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     private var thaiFile: URL?
     private var thaiTask: Task<Void, Never>?
     private var thaiTrackID: String?
-    private var otherTrackIDs: Set<String> = []      // everything but the current Thai file
-    private var attachedColor = ""
+    private var otherTrackIDs: Set<String> = []      // tracks already seen
+    private var thaiTrackIDs: [String: String] = [:] // one per look used so far
+    private var restyle = false                      // the look changed while attaching
+    /// Set by the view when the picture is as small as on an upright phone.
+    var smallPicture = false { didSet { if smallPicture != oldValue { applySubtitleStyle() } } }
 
     var isThaiAvailable: Bool { episode.map(ThaiSubs.hasThai) ?? false }
     var remaining: Double { max(0, duration - elapsed) }
@@ -64,6 +67,9 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         startTask?.cancel()
         setupTask?.cancel()
         thaiTask?.cancel()
+        thaiTask = nil
+        thaiTrackIDs = [:]
+        restyle = false
         if player.media != nil { player.stop() }
         episode = ep
         started = false
@@ -180,7 +186,7 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
                 self.findIntro()
                 self.thaiFile = ThaiSubs.url(ep)
                 self.otherTrackIDs = Set(self.player.textTracks.map(\.trackId))
-                self.applySubtitleStyle(attach: true)
+                self.applySubtitleStyle()
                 self.setSubtitles(self.subtitles == .thai && self.thaiFile == nil ? .english : self.subtitles)
                 self.started = true
                 self.slow = false
@@ -227,7 +233,7 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
                 player.deselectAllTextTracks()
             }
         case .english:
-            let embedded = tracks.filter { otherTrackIDs.contains($0.trackId) }
+            let embedded = tracks.filter { !thaiTrackIDs.values.contains($0.trackId) }
             let english = embedded.first {
                 ["eng", "en", "english"].contains(($0.language ?? "").lowercased())
                     || $0.trackName.lowercased().contains("english")
@@ -237,61 +243,61 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         shownSubtitle = mode == .thai && thaiTrackID == nil ? nil : mode
     }
 
+    /// Shows the bundled file in the chosen size and colour. Both are part of
+    /// the ASS file, so each new look is attached once as its own track.
+    func applySubtitleStyle() {
+        guard let thaiFile else { return }
+        guard thaiTask == nil else { restyle = true; return }
+        let defaults = UserDefaults.standard
+        let size = defaults.double(forKey: "opth-sub-size")
+        // A phone held upright shows a small picture, so its text must grow.
+        let scale = (size > 0 ? size : 1) * (smallPicture ? 1.5 : 1)
+        let color = defaults.string(forKey: "opth-sub-color") ?? "white"
+        let look = "\(color)-\(Int(scale * 100))"
+        if let known = thaiTrackIDs[look] {
+            thaiTrackID = known
+            setSubtitles(subtitles)
+            return
+        }
+        let file = SubtitleFile.styled(thaiFile, color: color, scale: scale, look: look)
+        _ = player.addPlaybackSlave(file, type: .subtitle, enforce: subtitles == .thai)
+        waitForThaiTrack(look)
+    }
+
     /// An added subtitle file becomes a track after a moment, longer on a slow
     /// connection, and not always as the last one: find it by its new ID.
-    private func waitForThaiTrack() {
-        if let thaiTrackID { otherTrackIDs.insert(thaiTrackID) }
-        thaiTrackID = nil
-        thaiTask?.cancel()
+    private func waitForThaiTrack(_ look: String) {
         thaiTask = Task { [weak self] in
             for _ in 0..<300 {
                 try? await Task.sleep(nanoseconds: 100_000_000)
                 guard let self, !Task.isCancelled else { return }
                 let tracks = self.player.textTracks
-                guard let new = tracks.first(where: {
+                let new = tracks.first {
                     // The video's own subtitles all name their language.
                     !self.otherTrackIDs.contains($0.trackId)
                         && ["", "th", "tha", "thai", "und"].contains(($0.language ?? "").lowercased())
-                }) else {
-                    // Embedded tracks can also turn up late.
-                    self.otherTrackIDs.formUnion(tracks.map(\.trackId))
-                    continue
                 }
+                self.otherTrackIDs.formUnion(tracks.map(\.trackId))
+                guard let new else { continue }
                 self.thaiTrackID = new.trackId
-                self.otherTrackIDs.formUnion(tracks.map(\.trackId).filter { $0 != new.trackId })
-                self.setSubtitles(self.subtitles)
+                self.thaiTrackIDs[look] = new.trackId
+                self.finishThaiTask()
                 return
             }
-            guard let self, !Task.isCancelled, self.subtitles == .thai else { return }
-            self.setSubtitles(.english)
+            guard let self, !Task.isCancelled else { return }
+            if self.thaiTrackID == nil, self.subtitles == .thai { self.setSubtitles(.english) }
+            self.restyle = false
+            self.thaiTask = nil
         }
     }
 
-    /// Reads size and colour from settings. The colour is part of the ASS
-    /// file, so a new colour means attaching a recoloured copy.
-    func applySubtitleStyle(attach: Bool = false) {
-        let defaults = UserDefaults.standard
-        let size = defaults.double(forKey: "opth-sub-size")
-        player.currentSubTitleFontScale = size > 0 ? Float(size) : 1
-        let color = defaults.string(forKey: "opth-sub-color") ?? "white"
-        guard let thaiFile, attach || color != attachedColor else { return }
-        attachedColor = color
-        let file = Self.recoloured(thaiFile, color)
-        _ = player.addPlaybackSlave(file, type: .subtitle, enforce: subtitles == .thai)
-        waitForThaiTrack()
-    }
-
-    private static func recoloured(_ file: URL, _ color: String) -> URL {
-        // ASS colours are &HAABBGGRR.
-        let codes = ["yellow": "&H0000FFFF", "cyan": "&H00FFFF00",
-                     "green": "&H0000FF00", "pink": "&H00FF00FF"]
-        guard let code = codes[color],
-              let text = try? String(contentsOf: file, encoding: .utf8) else { return file }
-        let copy = FileManager.default.temporaryDirectory
-            .appendingPathComponent("\(file.deletingPathExtension().lastPathComponent)-\(color).ass")
-        let style = "Style: Thai,Helvetica,54,"
-        let result = text.replacingOccurrences(of: style + "&H00FFFFFF", with: style + code)
-        return (try? result.write(to: copy, atomically: true, encoding: .utf8)) == nil ? file : copy
+    private func finishThaiTask() {
+        thaiTask = nil
+        setSubtitles(subtitles)
+        if restyle {
+            restyle = false
+            applySubtitleStyle()
+        }
     }
 
     /// The opening: a chapter named so, or a 60–130 s one near the start.
