@@ -2,6 +2,7 @@ import SwiftUI
 import VLCKit
 import AVFoundation
 import AVKit
+import MediaPlayer
 
 /// Clean-source playback: canonical MKV streamed from Pixeldrain,
 /// Japanese audio, bundled Thai ASS as external subtitle slave.
@@ -20,6 +21,7 @@ struct PlayerView: View {
     @State private var showSubSettings = false
     @State private var introSkipped = false
     @State private var locked = false
+    @State private var showInfo = false
     @AppStorage("opth-sub-size") private var subSize: Double = 1.0
     @AppStorage("opth-sub-color") private var subColor: String = "white"
     @AppStorage("opth-lang") private var lang = "th"
@@ -65,81 +67,42 @@ struct PlayerView: View {
 
             if showControls {
                 VStack {
-                    // Top bar: floating glass clusters
+                    // Top bar, Apple TV style: X + pill left, volume right
                     HStack(alignment: .top) {
                         HStack(spacing: 12) {
                             Button { dismiss() } label: {
                                 Image(systemName: "xmark")
                                     .font(.headline)
-                                    .frame(width: 48, height: 48)
+                                    .frame(width: 52, height: 52)
                                     .glassCircle()
                             }
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(episode.title).font(.subheadline.bold())
-                                    .shadow(color: .black.opacity(0.5), radius: 4)
-                                Text(tr("ซับไทย", "Thai subs", lang)).font(.caption2).opacity(0.85)
-                                    .shadow(color: .black.opacity(0.5), radius: 4)
+                            HStack(spacing: 26) {
+                                Button { model.startPiP() } label: {
+                                    Image(systemName: "pip.enter").font(.title3)
+                                }
+                                AirPlayButton().frame(width: 26, height: 26)
+                                ShareLink(item: "One Pace \(episode.title)") {
+                                    Image(systemName: "square.and.arrow.up")
+                                        .font(.title3)
+                                }
                             }
+                            .padding(.horizontal, 22)
+                            .frame(height: 52)
+                            .glassCapsule()
                         }
 
                         Spacer()
 
-                        HStack(spacing: 10) {
-                            Menu {
-                                ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0], id: \.self) { rate in
-                                    Button("\(rate, specifier: "%g")×") { model.setRate(Float(rate)) }
-                                }
-                            } label: {
-                                Text("\(model.rate, specifier: "%g")×")
-                                    .font(.subheadline.bold())
-                                    .frame(width: 48, height: 48)
-                                    .glassCircle()
-                            }
-                            Button { locked.toggle(); if locked { showControls = true } } label: {
-                                Image(systemName: locked ? "lock.fill" : "lock.open")
-                                    .font(.headline)
-                                    .frame(width: 48, height: 48)
-                                    .glassCircle()
-                            }
-                            Menu {
-                                Button(tr("ปิด", "Off", lang)) { model.setSleepTimer(minutes: 0) }
-                                ForEach([15, 30, 45, 60], id: \.self) { mins in
-                                    Button("\(mins) \(tr("นาที", "min", lang))") {
-                                        model.setSleepTimer(minutes: mins)
-                                    }
-                                }
-                            } label: {
-                                Image(systemName: "moon.zzz")
-                                    .font(.headline)
-                                    .frame(width: 48, height: 48)
-                                    .glassCircle()
-                            }
-                            AirPlayButton()
-                                .frame(width: 48, height: 48)
-                                .glassCircle()
-                            Button { model.startPiP() } label: {
-                                Image(systemName: "pip.enter")
-                                    .font(.headline)
-                                    .frame(width: 48, height: 48)
-                                    .glassCircle()
-                            }
-                            Menu {
-                                Button("ซับไทย Thai") { model.setSubtitleMode("thai") }
-                                Button("English subs") { model.setSubtitleMode("english") }
-                                Button("ไทย + English") { model.setSubtitleMode("both") }
-                                Button("ปิดซับ Off") { model.setSubtitleMode("off") }
-                                Divider()
-                                Button("ขนาดและสีซับ Subtitle style…") { showSubSettings = true }
-                            } label: {
-                                Image(systemName: "captions.bubble")
-                                    .font(.headline)
-                                    .frame(width: 48, height: 48)
-                                    .glassCircle()
-                            }
+                        HStack(spacing: 12) {
+                            VolumeSlider().frame(width: 150, height: 24)
+                            Image(systemName: "speaker.wave.2.fill")
                         }
+                        .padding(.horizontal, 22)
+                        .frame(height: 52)
+                        .glassCapsule()
                     }
                     .foregroundStyle(.white)
-                    .padding(.horizontal, 20)
+                    .padding(.horizontal, 24)
                     .padding(.top, 8)
 
                     Spacer()
@@ -161,6 +124,71 @@ struct PlayerView: View {
                     .foregroundStyle(.white)
 
                     Spacer()
+
+                    HStack(alignment: .bottom) {
+                        HStack(spacing: 10) {
+                            Button { showInfo = true } label: {
+                                Text("Info").font(.subheadline.weight(.medium))
+                                    .padding(.horizontal, 20).frame(height: 44)
+                                    .glassCapsule()
+                            }
+                            Button { dismiss() } label: {
+                                Text(tr("ดูต่อ", "Continue Watching", lang))
+                                    .font(.subheadline.weight(.medium))
+                                    .padding(.horizontal, 20).frame(height: 44)
+                                    .glassCapsule()
+                            }
+                        }
+                        Spacer()
+                        // speed / audio / CC pill
+                        HStack(spacing: 26) {
+                            Menu {
+                                ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0], id: \.self) { rate in
+                                    Button("\(rate, specifier: "%g")×") { model.setRate(Float(rate)) }
+                                }
+                                Divider()
+                                Menu(tr("ตั้งเวลาปิด", "Sleep timer", lang)) {
+                                    Button(tr("ปิด", "Off", lang)) { model.setSleepTimer(minutes: 0) }
+                                    ForEach([15, 30, 45, 60], id: \.self) { mins in
+                                        Button("\(mins) \(tr("นาที", "min", lang))") {
+                                            model.setSleepTimer(minutes: mins)
+                                        }
+                                    }
+                                }
+                                Button(locked ? tr("ปลดล็อก", "Unlock controls", lang)
+                                              : tr("ล็อกปุ่ม", "Lock controls", lang)) {
+                                    locked.toggle()
+                                }
+                            } label: {
+                                Image(systemName: "gauge.with.dots.needle.33percent")
+                                    .font(.title3)
+                            }
+                            Menu {
+                                ForEach(Array(model.audioTrackNames.enumerated()),
+                                        id: \.offset) { index, name in
+                                    Button(name) { model.selectAudioTrack(index) }
+                                }
+                            } label: {
+                                Image(systemName: "waveform").font(.title3)
+                            }
+                            Menu {
+                                Button("ซับไทย Thai") { model.setSubtitleMode("thai") }
+                                Button("English subs") { model.setSubtitleMode("english") }
+                                Button("ไทย + English") { model.setSubtitleMode("both") }
+                                Button("ปิดซับ Off") { model.setSubtitleMode("off") }
+                                Divider()
+                                Button("ขนาดและสีซับ Subtitle style…") { showSubSettings = true }
+                            } label: {
+                                Image(systemName: "captions.bubble").font(.title3)
+                            }
+                        }
+                        .padding(.horizontal, 22)
+                        .frame(height: 52)
+                        .glassCapsule()
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, 14)
 
                     HStack {
                         Spacer()
@@ -259,6 +287,21 @@ struct PlayerView: View {
             } else {
                 pokeControls()
             }
+        }
+        .sheet(isPresented: $showInfo) {
+            VStack(alignment: .leading, spacing: 14) {
+                Text(episode.title).font(.title2.bold())
+                Text("\(episode.arc) · \(tr("ตอนที่", "Episode", lang)) \(episode.number)")
+                    .foregroundStyle(.secondary)
+                Text(tr("เสียงญี่ปุ่น · ซับไทย (แปลอัตโนมัติ) / English",
+                        "Japanese audio · Thai subs (auto-translated) / English", lang))
+                    .foregroundStyle(.secondary)
+                Spacer()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(28)
+            .presentationDetents([.height(240)])
+            .presentationBackground(.ultraThinMaterial)
         }
         .sheet(isPresented: $showSubSettings) {
             SubtitleStyleSheet(size: $subSize, color: $subColor) {
@@ -433,6 +476,17 @@ struct GlassCircle: ViewModifier {
 extension View {
     func glassCapsule() -> some View { modifier(GlassCapsule()) }
     func glassCircle() -> some View { modifier(GlassCircle()) }
+}
+
+/// System volume slider, Apple TV style.
+struct VolumeSlider: UIViewRepresentable {
+    func makeUIView(context: Context) -> MPVolumeView {
+        let view = MPVolumeView()
+        view.showsRouteButton = false
+        view.tintColor = .white
+        return view
+    }
+    func updateUIView(_ uiView: MPVolumeView, context: Context) {}
 }
 
 /// Native AirPlay route picker, Apple-style.
