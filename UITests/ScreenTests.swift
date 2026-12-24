@@ -119,25 +119,26 @@ final class ScreenTests: XCTestCase {
         XCTAssertTrue(app.buttons["play"].waitForExistence(timeout: 5))
     }
 
-    /// Only iPad simulators have picture in picture. The screenshots must show
-    /// Thai subtitles in the small window after the app is left.
-    func testPiP() throws {
-        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "no picture in picture here")
-        app.launchArguments = ["-opth-lang", "th", "-opth-controls-seconds", "60", "-opth-last", "wano|1", "-opth-progress",
-                               "<dict><key>wano|1</key><real>0.1</real></dict>"]
+    func testPiP1Wano() { pip("wano", patched: true) }
+    func testPiP2Marineford() { pip("marineford", patched: true) }
+    func testPiP3NoPatch() { pip("wano", patched: false) }
+
+    private func pip(_ arc: String, patched: Bool) {
+        let name = arc + (patched ? "-cpu" : "-gpu")
+        app.launchArguments = ["-opth-lang", "th", "-opth-controls-seconds", "60", "-opth-last", "\(arc)|1", "-opth-progress",
+                               "<dict><key>\(arc)|1</key><real>0.3</real></dict>"]
+        app.launchEnvironment["FRAMES"] = ProcessInfo.processInfo.environment["SHOTS"]! + "/frame-" + name
+        if !patched { app.launchEnvironment["NOPATCH"] = "1" }
         app.launch()
         XCTAssertTrue(app.buttons["play"].waitForExistence(timeout: 20))
         app.buttons["play"].tap()
         XCTAssertTrue(app.buttons["play-pause"].waitForExistence(timeout: 90))
         sleep(5)
-        shot("i1-playing")
         app.buttons["pip"].tap()
         sleep(4)
         XCUIDevice.shared.press(.home)
-        for i in 1...6 {
-            sleep(4)
-            shot("i2-pip-\(i)")
-        }
+        for i in 1...2 { sleep(12); shot("window-\(name)-\(i)") }
+        app.terminate()
     }
 
     /// Read from a snapshot, so a button that just faded is not an error.

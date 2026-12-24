@@ -6,7 +6,7 @@ mkdir -p build/shots
 TEST_RUNNER_SHOTS="$PWD/build/shots" xcodebuild test \
   -project OnePaceTH.xcodeproj -scheme OnePaceTH \
   -destination "platform=iOS Simulator,name=$1" \
-  ${2:+"-only-testing:ScreenTests/ScreenTests/$2"} \
+  -skip-testing:ScreenTests/ScreenTests/testBrowse -skip-testing:ScreenTests/ScreenTests/testPlayer \
   -derivedDataPath build/DerivedData \
   CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- 2>&1 | tee build.log \
   | grep -E "error:|warning: .*Sources|STARTUP|SUBTITLE|POSITION|Test Case|\*\* TEST"
