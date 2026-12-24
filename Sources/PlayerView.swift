@@ -34,258 +34,10 @@ struct PlayerView: View {
             Color.black.ignoresSafeArea()
             VLCVideoView(model: model)
                 .ignoresSafeArea()
-            // Transparent tap layer above VLC's view (which swallows
-            // touches), below the controls. Double-tap sides = ±10s.
-            HStack(spacing: 0) {
-                Color.clear.contentShape(Rectangle())
-                    .onTapGesture(count: 2) { if !locked { model.jump(-10); pokeControls() } }
-                    .onTapGesture { toggleControls() }
-                Color.clear.contentShape(Rectangle())
-                    .onTapGesture(count: 2) { if !locked { model.jump(10); pokeControls() } }
-                    .onTapGesture { toggleControls() }
-            }
-            .ignoresSafeArea()
-
-            if model.loading {
-                VStack(spacing: 10) {
-                    ProgressView().tint(.white).scaleEffect(1.4)
-                    Text(model.status).font(.footnote).foregroundStyle(.white.opacity(0.7))
-                }
-            }
-            if let error = model.error {
-                VStack(spacing: 12) {
-                    Text("เล่นไม่ได้ Playback failed").font(.headline)
-                    Text(error).font(.footnote).opacity(0.7)
-                    Button("ลองอีกครั้ง Retry") { model.start(episode) }
-                        .padding(.horizontal, 18).padding(.vertical, 10)
-                        .background(glass, in: Capsule())
-                        .overlay(Capsule().stroke(hairline, lineWidth: 1))
-                }
-                .foregroundStyle(.white)
-                .padding()
-            }
-
-            if locked {
-                VStack {
-                    HStack {
-                        Spacer()
-                        Button { locked = false; pokeControls() } label: {
-                            Image(systemName: "lock.fill")
-                                .font(.headline)
-                                .frame(width: 52, height: 52)
-                                .glassCircle()
-                        }
-                        .foregroundStyle(.white)
-                    }
-                    Spacer()
-                }
-                .padding(24)
-            }
-
-            if showControls && !locked {
-                VStack {
-                    // Top bar, Apple TV style: X + pill left, volume right
-                    HStack(alignment: .top) {
-                        HStack(spacing: 12) {
-                            Button { dismiss() } label: {
-                                Image(systemName: "xmark")
-                                    .font(.headline)
-                                    .frame(width: 52, height: 52)
-                                    .glassCircle()
-                            }
-                            HStack(spacing: 26) {
-                                Button { model.startPiP() } label: {
-                                    Image(systemName: "pip.enter").font(.title3)
-                                }
-                                AirPlayButton().frame(width: 26, height: 26)
-                                ShareLink(item: "One Pace \(episode.title)") {
-                                    Image(systemName: "square.and.arrow.up")
-                                        .font(.title3)
-                                }
-                            }
-                            .padding(.horizontal, 22)
-                            .frame(height: 52)
-                            .glassCapsule()
-                        }
-
-                        Spacer()
-
-                        HStack(spacing: 12) {
-                            VolumeSlider().frame(width: 150, height: 24)
-                            Image(systemName: "speaker.wave.2.fill")
-                        }
-                        .padding(.horizontal, 22)
-                        .frame(height: 52)
-                        .glassCapsule()
-                    }
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 24)
-                    .padding(.top, 8)
-
-                    Spacer()
-
-                    if !locked {
-                    // Centre transport
-                    HStack(spacing: 40) {
-                        transportButton("gobackward.10", size: 32, diameter: 64) {
-                            model.jump(-10); pokeControls()
-                        }
-                        transportButton(model.playing ? "pause.fill" : "play.fill",
-                                        size: 38, diameter: 84) {
-                            model.togglePlay(); pokeControls()
-                        }
-                        transportButton("goforward.10", size: 32, diameter: 64) {
-                            model.jump(10); pokeControls()
-                        }
-                    }
-                    .foregroundStyle(.white)
-
-                    Spacer()
-
-                    HStack(alignment: .bottom) {
-                        HStack(spacing: 10) {
-                            Button { showInfo = true } label: {
-                                Text("Info").font(.subheadline.weight(.medium))
-                                    .padding(.horizontal, 20).frame(height: 44)
-                                    .glassCapsule()
-                            }
-                            Button { dismiss() } label: {
-                                Text(tr("กลับ", "Back", lang))
-                                    .font(.subheadline.weight(.medium))
-                                    .padding(.horizontal, 20).frame(height: 44)
-                                    .glassCapsule()
-                            }
-                        }
-                        Spacer()
-                        // speed / audio / CC pill
-                        HStack(spacing: 26) {
-                            Menu {
-                                ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0], id: \.self) { rate in
-                                    Button("\(rate, specifier: "%g")×") { model.setRate(Float(rate)) }
-                                }
-                                Divider()
-                                Menu(tr("ตั้งเวลาปิด", "Sleep timer", lang)) {
-                                    Button(tr("ปิด", "Off", lang)) { model.setSleepTimer(minutes: 0) }
-                                    ForEach([15, 30, 45, 60], id: \.self) { mins in
-                                        Button("\(mins) \(tr("นาที", "min", lang))") {
-                                            model.setSleepTimer(minutes: mins)
-                                        }
-                                    }
-                                }
-                                Button(locked ? tr("ปลดล็อก", "Unlock controls", lang)
-                                              : tr("ล็อกปุ่ม", "Lock controls", lang)) {
-                                    locked.toggle()
-                                }
-                            } label: {
-                                Image(systemName: "gauge.with.dots.needle.33percent")
-                                    .font(.title3)
-                            }
-                            Menu {
-                                ForEach(Array(model.audioTrackNames.enumerated()),
-                                        id: \.offset) { index, name in
-                                    Button(name) { model.selectAudioTrack(index) }
-                                }
-                            } label: {
-                                Image(systemName: "waveform").font(.title3)
-                            }
-                            Menu {
-                                Button("ซับไทย Thai") { model.setSubtitleMode("thai") }
-                                Button("English subs") { model.setSubtitleMode("english") }
-                                Button("ไทย + English") { model.setSubtitleMode("both") }
-                                Button("ปิดซับ Off") { model.setSubtitleMode("off") }
-                                Divider()
-                                Button("ขนาดและสีซับ Subtitle style…") { showSubSettings = true }
-                            } label: {
-                                Image(systemName: "captions.bubble").font(.title3)
-                            }
-                        }
-                        .padding(.horizontal, 22)
-                        .frame(height: 52)
-                        .glassCapsule()
-                    }
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 24)
-                    .padding(.bottom, 14)
-
-                    HStack {
-                        Spacer()
-                        if let outro = model.outroStart, model.elapsed >= outro,
-                           hasNext {
-                            Button {
-                                idx += 1
-                                introSkipped = false
-                                model.playNext(episode)
-                                pokeControls()
-                            } label: {
-                                Text(tr("ข้ามตอนจบ", "Skip Credits", lang))
-                                    .font(.subheadline.bold())
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 18).padding(.vertical, 12)
-                                    .background(Color.black.opacity(0.55),
-                                                in: RoundedRectangle(cornerRadius: 8))
-                                    .overlay(RoundedRectangle(cornerRadius: 8)
-                                        .stroke(Color.white.opacity(0.85), lineWidth: 1.5))
-                            }
-                            .buttonStyle(PressScaleStyle())
-                        } else if model.position > 0.92 && hasNext {
-                            Button {
-                                idx += 1
-                                introSkipped = false
-                                model.playNext(episode)
-                                pokeControls()
-                            } label: {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(tr("ตอนต่อไป", "Next episode", lang))
-                                        .font(.caption).opacity(0.75)
-                                    Text(queue[idx + 1].title)
-                                        .font(.subheadline.bold())
-                                }
-                                .foregroundStyle(.black)
-                                .padding(.horizontal, 18).padding(.vertical, 12)
-                                .background(.white, in: RoundedRectangle(cornerRadius: 12))
-                            }
-                            .buttonStyle(PressScaleStyle())
-                        } else if !introSkipped && model.elapsed >= model.introStart && model.elapsed < model.introEnd {
-                            Button {
-                                introSkipped = true; model.skipIntro(); pokeControls()
-                            } label: {
-                                Text(tr("ข้ามอินโทร", "Skip Intro", lang))
-                                    .font(.subheadline.bold())
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 18).padding(.vertical, 12)
-                                    .background(Color.black.opacity(0.55),
-                                                in: RoundedRectangle(cornerRadius: 8))
-                                    .overlay(RoundedRectangle(cornerRadius: 8)
-                                        .stroke(Color.white.opacity(0.85), lineWidth: 1.5))
-                            }
-                            .buttonStyle(PressScaleStyle())
-                        }
-                    }
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 14)
-                    .animation(.spring(response: 0.35, dampingFraction: 0.85),
-                               value: model.position > 0.92)
-
-                    // Bottom floating pill: scrubber
-                    HStack(spacing: 12) {
-                        Text(model.timeText)
-                            .font(.caption.monospacedDigit())
-                            .frame(width: 52, alignment: .trailing)
-                        scrubTrack
-                        Button { showRemaining.toggle() } label: {
-                            Text(showRemaining ? model.remainingText : model.durationText)
-                                .font(.caption.monospacedDigit())
-                                .frame(width: 52, alignment: .leading)
-                        }
-                    }
-                    .foregroundStyle(.white)
-                    .shadow(color: .black.opacity(0.6), radius: 4)
-                    .padding(.horizontal, 24)
-                    .padding(.bottom, 24)
-                    }
-                }
-                .transition(.opacity.combined(with: .scale(scale: 0.98)))
-            }
+            tapLayer
+            statusOverlay
+            if locked { unlockOverlay }
+            if showControls && !locked { controls }
         }
         .navigationBarHidden(true)
         .onChange(of: model.position) { pos in
@@ -306,21 +58,7 @@ struct PlayerView: View {
                 pokeControls()
             }
         }
-        .sheet(isPresented: $showInfo) {
-            VStack(alignment: .leading, spacing: 14) {
-                Text(episode.title).font(.title2.bold())
-                Text("\(episode.arc) · \(tr("ตอนที่", "Episode", lang)) \(episode.number)")
-                    .foregroundStyle(.secondary)
-                Text(tr("เสียงญี่ปุ่น · ซับไทย (แปลอัตโนมัติ) / English",
-                        "Japanese audio · Thai subs (auto-translated) / English", lang))
-                    .foregroundStyle(.secondary)
-                Spacer()
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(28)
-            .presentationDetents([.height(240)])
-            .presentationBackground(.ultraThinMaterial)
-        }
+        .sheet(isPresented: $showInfo) { infoSheet }
         .sheet(isPresented: $showSubSettings) {
             SubtitleStyleSheet(size: $subSize, color: $subColor) {
                 model.applySubtitleStyle(size: Float(subSize), color: subColor)
@@ -333,6 +71,305 @@ struct PlayerView: View {
             model.start(episode); pokeControls()
         }
         .onDisappear { model.stop() }
+    }
+
+    // The screen is split into small properties because the compiler gives
+    // up type-checking it as one expression.
+
+    /// Transparent layer above VLC's view (which swallows touches), below
+    /// the controls. Double-tap sides = ±10s.
+    private var tapLayer: some View {
+        HStack(spacing: 0) {
+            Color.clear.contentShape(Rectangle())
+                .onTapGesture(count: 2) { if !locked { model.jump(-10); pokeControls() } }
+                .onTapGesture { toggleControls() }
+            Color.clear.contentShape(Rectangle())
+                .onTapGesture(count: 2) { if !locked { model.jump(10); pokeControls() } }
+                .onTapGesture { toggleControls() }
+        }
+        .ignoresSafeArea()
+    }
+
+    @ViewBuilder private var statusOverlay: some View {
+        if model.loading {
+            VStack(spacing: 10) {
+                ProgressView().tint(.white).scaleEffect(1.4)
+                Text(model.status).font(.footnote).foregroundStyle(.white.opacity(0.7))
+            }
+        }
+        if let error = model.error {
+            VStack(spacing: 12) {
+                Text("เล่นไม่ได้ Playback failed").font(.headline)
+                Text(error).font(.footnote).opacity(0.7)
+                Button("ลองอีกครั้ง Retry") { model.start(episode) }
+                    .padding(.horizontal, 18).padding(.vertical, 10)
+                    .background(glass, in: Capsule())
+                    .overlay(Capsule().stroke(hairline, lineWidth: 1))
+            }
+            .foregroundStyle(.white)
+            .padding()
+        }
+    }
+
+    private var unlockOverlay: some View {
+        VStack {
+            HStack {
+                Spacer()
+                Button { locked = false; pokeControls() } label: {
+                    Image(systemName: "lock.fill")
+                        .font(.headline)
+                        .frame(width: 52, height: 52)
+                        .glassCircle()
+                }
+                .foregroundStyle(.white)
+            }
+            Spacer()
+        }
+        .padding(24)
+    }
+
+    private var controls: some View {
+        VStack {
+            topBar
+            Spacer()
+            transport
+            Spacer()
+            optionsBar
+            skipBar
+            scrubberBar
+        }
+        .transition(.opacity.combined(with: .scale(scale: 0.98)))
+    }
+
+    /// Apple TV style: X + pill left, volume right.
+    private var topBar: some View {
+        HStack(alignment: .top) {
+            HStack(spacing: 12) {
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark")
+                        .font(.headline)
+                        .frame(width: 52, height: 52)
+                        .glassCircle()
+                }
+                HStack(spacing: 26) {
+                    Button { model.startPiP() } label: {
+                        Image(systemName: "pip.enter").font(.title3)
+                    }
+                    AirPlayButton().frame(width: 26, height: 26)
+                    ShareLink(item: "One Pace \(episode.title)") {
+                        Image(systemName: "square.and.arrow.up")
+                            .font(.title3)
+                    }
+                }
+                .padding(.horizontal, 22)
+                .frame(height: 52)
+                .glassCapsule()
+            }
+
+            Spacer()
+
+            HStack(spacing: 12) {
+                VolumeSlider().frame(width: 150, height: 24)
+                Image(systemName: "speaker.wave.2.fill")
+            }
+            .padding(.horizontal, 22)
+            .frame(height: 52)
+            .glassCapsule()
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 24)
+        .padding(.top, 8)
+    }
+
+    private var transport: some View {
+        HStack(spacing: 40) {
+            transportButton("gobackward.10", size: 32, diameter: 64) {
+                model.jump(-10); pokeControls()
+            }
+            transportButton(model.playing ? "pause.fill" : "play.fill",
+                            size: 38, diameter: 84) {
+                model.togglePlay(); pokeControls()
+            }
+            transportButton("goforward.10", size: 32, diameter: 64) {
+                model.jump(10); pokeControls()
+            }
+        }
+        .foregroundStyle(.white)
+    }
+
+    private var optionsBar: some View {
+        HStack(alignment: .bottom) {
+            HStack(spacing: 10) {
+                Button { showInfo = true } label: {
+                    Text("Info").font(.subheadline.weight(.medium))
+                        .padding(.horizontal, 20).frame(height: 44)
+                        .glassCapsule()
+                }
+                Button { dismiss() } label: {
+                    Text(tr("กลับ", "Back", lang))
+                        .font(.subheadline.weight(.medium))
+                        .padding(.horizontal, 20).frame(height: 44)
+                        .glassCapsule()
+                }
+            }
+            Spacer()
+            // speed / audio / CC pill
+            HStack(spacing: 26) {
+                speedMenu
+                audioMenu
+                subtitleMenu
+            }
+            .padding(.horizontal, 22)
+            .frame(height: 52)
+            .glassCapsule()
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 24)
+        .padding(.bottom, 14)
+    }
+
+    private var speedMenu: some View {
+        Menu {
+            ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0], id: \.self) { rate in
+                Button("\(rate, specifier: "%g")×") { model.setRate(Float(rate)) }
+            }
+            Divider()
+            Menu(tr("ตั้งเวลาปิด", "Sleep timer", lang)) {
+                Button(tr("ปิด", "Off", lang)) { model.setSleepTimer(minutes: 0) }
+                ForEach([15, 30, 45, 60], id: \.self) { mins in
+                    Button("\(mins) \(tr("นาที", "min", lang))") {
+                        model.setSleepTimer(minutes: mins)
+                    }
+                }
+            }
+            Button(tr("ล็อกปุ่ม", "Lock controls", lang)) {
+                locked = true
+            }
+        } label: {
+            Image(systemName: "speedometer")
+                .font(.title3)
+        }
+    }
+
+    private var audioMenu: some View {
+        Menu {
+            ForEach(Array(model.audioTrackNames.enumerated()),
+                    id: \.offset) { index, name in
+                Button(name) { model.selectAudioTrack(index) }
+            }
+        } label: {
+            Image(systemName: "waveform").font(.title3)
+        }
+    }
+
+    private var subtitleMenu: some View {
+        Menu {
+            Button("ซับไทย Thai") { model.setSubtitleMode("thai") }
+            Button("English subs") { model.setSubtitleMode("english") }
+            Button("ไทย + English") { model.setSubtitleMode("both") }
+            Button("ปิดซับ Off") { model.setSubtitleMode("off") }
+            Divider()
+            Button("ขนาดและสีซับ Subtitle style…") { showSubSettings = true }
+        } label: {
+            Image(systemName: "captions.bubble").font(.title3)
+        }
+    }
+
+    private var skipBar: some View {
+        HStack {
+            Spacer()
+            skipButton
+        }
+        .padding(.horizontal, 20)
+        .padding(.bottom, 14)
+        .animation(.spring(response: 0.35, dampingFraction: 0.85),
+                   value: model.position > 0.92)
+    }
+
+    @ViewBuilder private var skipButton: some View {
+        if let outro = model.outroStart, model.elapsed >= outro, hasNext {
+            outlinedButton(tr("ข้ามตอนจบ", "Skip Credits", lang)) { goToNext() }
+        } else if model.position > 0.92 && hasNext {
+            nextEpisodeButton
+        } else if !introSkipped && model.elapsed >= model.introStart
+                    && model.elapsed < model.introEnd {
+            outlinedButton(tr("ข้ามอินโทร", "Skip Intro", lang)) {
+                introSkipped = true
+                model.skipIntro()
+                pokeControls()
+            }
+        }
+    }
+
+    private var nextEpisodeButton: some View {
+        Button { goToNext() } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(tr("ตอนต่อไป", "Next episode", lang))
+                    .font(.caption).opacity(0.75)
+                Text(queue[min(idx + 1, queue.count - 1)].title)
+                    .font(.subheadline.bold())
+            }
+            .foregroundStyle(.black)
+            .padding(.horizontal, 18).padding(.vertical, 12)
+            .background(.white, in: RoundedRectangle(cornerRadius: 12))
+        }
+        .buttonStyle(PressScaleStyle())
+    }
+
+    private func outlinedButton(_ title: String,
+                                action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.subheadline.bold())
+                .foregroundStyle(.white)
+                .padding(.horizontal, 18).padding(.vertical, 12)
+                .background(Color.black.opacity(0.55),
+                            in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8)
+                    .stroke(Color.white.opacity(0.85), lineWidth: 1.5))
+        }
+        .buttonStyle(PressScaleStyle())
+    }
+
+    private func goToNext() {
+        idx += 1
+        introSkipped = false
+        model.playNext(episode)
+        pokeControls()
+    }
+
+    private var scrubberBar: some View {
+        HStack(spacing: 12) {
+            Text(model.timeText)
+                .font(.caption.monospacedDigit())
+                .frame(width: 52, alignment: .trailing)
+            scrubTrack
+            Button { showRemaining.toggle() } label: {
+                Text(showRemaining ? model.remainingText : model.durationText)
+                    .font(.caption.monospacedDigit())
+                    .frame(width: 52, alignment: .leading)
+            }
+        }
+        .foregroundStyle(.white)
+        .shadow(color: .black.opacity(0.6), radius: 4)
+        .padding(.horizontal, 24)
+        .padding(.bottom, 24)
+    }
+
+    private var infoSheet: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(episode.title).font(.title2.bold())
+            Text("\(episode.arc) · \(tr("ตอนที่", "Episode", lang)) \(episode.number)")
+                .foregroundStyle(.secondary)
+            Text(tr("เสียงญี่ปุ่น · ซับไทย (แปลอัตโนมัติ) / English",
+                    "Japanese audio · Thai subs (auto-translated) / English", lang))
+                .foregroundStyle(.secondary)
+            Spacer()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(28)
+        .presentationDetents([.height(240)])
+        .materialSheetBackground()
     }
 
     private func transportButton(_ icon: String, size: CGFloat, diameter: CGFloat,
@@ -494,6 +531,15 @@ struct GlassCircle: ViewModifier {
 extension View {
     func glassCapsule() -> some View { modifier(GlassCapsule()) }
     func glassCircle() -> some View { modifier(GlassCircle()) }
+
+    /// presentationBackground needs iOS 16.4; the app supports 16.0.
+    @ViewBuilder func materialSheetBackground() -> some View {
+        if #available(iOS 16.4, *) {
+            presentationBackground(.ultraThinMaterial)
+        } else {
+            self
+        }
+    }
 }
 
 /// System volume slider, Apple TV style.
@@ -666,6 +712,14 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         }
     }
 
+    var audioTrackNames: [String] { player.audioTracks.map { $0.trackName } }
+
+    func selectAudioTrack(_ index: Int) {
+        let tracks = player.audioTracks
+        guard tracks.indices.contains(index) else { return }
+        tracks[index].isSelectedExclusively = true
+    }
+
     private func selectJapaneseAudio() {
         // Canonical MKV: Japanese audio track first
         player.audioTracks.first?.isSelectedExclusively = true
@@ -748,8 +802,10 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         guard minutes > 0 else { return }
         sleepTimer = Timer.scheduledTimer(withTimeInterval: Double(minutes * 60),
                                           repeats: false) { [weak self] _ in
-            self?.player.pause()
-            self?.playing = false
+            Task { @MainActor in
+                self?.player.pause()
+                self?.playing = false
+            }
         }
     }
 
