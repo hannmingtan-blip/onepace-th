@@ -38,10 +38,10 @@ struct PlayerView: View {
             // touches), below the controls. Double-tap sides = ±10s.
             HStack(spacing: 0) {
                 Color.clear.contentShape(Rectangle())
-                    .onTapGesture(count: 2) { model.jump(-10); pokeControls() }
+                    .onTapGesture(count: 2) { if !locked { model.jump(-10); pokeControls() } }
                     .onTapGesture { toggleControls() }
                 Color.clear.contentShape(Rectangle())
-                    .onTapGesture(count: 2) { model.jump(10); pokeControls() }
+                    .onTapGesture(count: 2) { if !locked { model.jump(10); pokeControls() } }
                     .onTapGesture { toggleControls() }
             }
             .ignoresSafeArea()
@@ -65,7 +65,24 @@ struct PlayerView: View {
                 .padding()
             }
 
-            if showControls {
+            if locked {
+                VStack {
+                    HStack {
+                        Spacer()
+                        Button { locked = false; pokeControls() } label: {
+                            Image(systemName: "lock.fill")
+                                .font(.headline)
+                                .frame(width: 52, height: 52)
+                                .glassCircle()
+                        }
+                        .foregroundStyle(.white)
+                    }
+                    Spacer()
+                }
+                .padding(24)
+            }
+
+            if showControls && !locked {
                 VStack {
                     // Top bar, Apple TV style: X + pill left, volume right
                     HStack(alignment: .top) {
@@ -526,8 +543,8 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     @Published var error: String?
     @Published var ended = false
     @Published var elapsed: Int = 0
-    @Published var introStart: Int = 5
-    @Published var introEnd: Int = 150
+    @Published var introStart: Int = 0
+    @Published var introEnd: Int = 0
     @Published var chapters: [(start: Int, duration: Int, name: String)] = []
     @Published var durationSeconds: Int = 0
     private var sleepTimer: Timer?
@@ -581,19 +598,36 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
                 ])
                 player.media = media
                 player.play()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
-                    guard let self else { return }
-                    self.selectJapaneseAudio()
-                    self.attachThaiSubs(ep)
-                    self.detectIntro()
-                    let resume = Library.fraction(ep)
-                    if resume > 0.02 && resume < 0.9 {
-                        self.player.position = resume
-                    }
-                }
+                self.pendingSetup = ep
+                self.trySetup(attempt: 0)
             } catch {
                 self.error = error.localizedDescription
                 self.loading = false
+            }
+        }
+    }
+
+    private var pendingSetup: Episode?
+    private var setupDone = false
+
+    /// Apply audio/subs/resume only once the media has opened and
+    /// tracks exist; retry for slow connections (up to ~30s).
+    private func trySetup(attempt: Int) {
+        guard let ep = pendingSetup, !setupDone else { return }
+        let opened = player.media != nil
+            && (player.audioTracks.count > 0 || player.state == .playing)
+        if opened {
+            setupDone = true
+            selectJapaneseAudio()
+            attachThaiSubs(ep)
+            detectIntro()
+            let resume = Library.fraction(ep)
+            if resume > 0.02 && resume < 0.9 {
+                player.position = resume
+            }
+        } else if attempt < 30 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+                self?.trySetup(attempt: attempt + 1)
             }
         }
     }
@@ -697,6 +731,11 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     }
 
     func playNext(_ ep: Episode) {
+        setupDone = false
+        pendingSetup = nil
+        introStart = 0
+        introEnd = 0
+        chapters = []
         player.stop()
         started = false
         loading = true
