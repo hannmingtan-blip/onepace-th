@@ -184,7 +184,7 @@ struct PlayerView: View {
                     .padding(.horizontal, 20)
                     .padding(.bottom, 20)
                 }
-                .transition(.opacity)
+                .transition(.opacity.combined(with: .scale(scale: 0.98)))
             }
         }
         .navigationBarHidden(true)
