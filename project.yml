@@ -9,7 +9,6 @@ targets:
     platform: iOS
     sources:
       - Sources
-    dependencies:
     info:
       path: Sources/Info.plist
       properties:
