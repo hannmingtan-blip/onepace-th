@@ -21,6 +21,12 @@ struct PlayerView: View {
             Color.black.ignoresSafeArea()
             VLCVideoView(player: model.player)
                 .ignoresSafeArea()
+            // Transparent tap layer above VLC's view (which swallows
+            // touches), below the controls.
+            Color.clear
+                .contentShape(Rectangle())
+                .ignoresSafeArea()
+                .onTapGesture { toggleControls() }
 
             if model.loading {
                 VStack(spacing: 10) {
@@ -131,8 +137,6 @@ struct PlayerView: View {
                 .transition(.opacity)
             }
         }
-        .contentShape(Rectangle())
-        .onTapGesture { toggleControls() }
         .navigationBarHidden(true)
         .onChange(of: model.playing) { isPlaying in
             if !isPlaying {
