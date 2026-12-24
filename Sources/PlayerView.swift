@@ -1,5 +1,6 @@
 import SwiftUI
-import MobileVLCKit
+import VLCKit
+import AVFoundation
 
 /// Clean-source playback: canonical MKV streamed from Pixeldrain,
 /// Japanese audio, bundled Thai ASS as external subtitle slave.
@@ -19,7 +20,7 @@ struct PlayerView: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            VLCVideoView(player: model.player)
+            VLCVideoView(model: model)
                 .ignoresSafeArea()
             // Transparent tap layer above VLC's view (which swallows
             // touches), below the controls.
@@ -63,8 +64,7 @@ struct PlayerView: View {
                             }
                         }
                         .padding(.horizontal, 14).padding(.vertical, 8)
-                        .background(.ultraThinMaterial, in: Capsule())
-                        .overlay(Capsule().stroke(hairline, lineWidth: 1))
+                        .glassCapsule()
 
                         Spacer()
 
@@ -78,9 +78,15 @@ struct PlayerView: View {
                                     .font(.subheadline.bold())
                                     .frame(width: 52, height: 36)
                             }
+                            Button { model.startPiP() } label: {
+                                Image(systemName: "pip.enter")
+                                    .font(.headline)
+                                    .frame(width: 44, height: 36)
+                            }
                             Menu {
                                 Button("ซับไทย Thai") { model.setSubtitleMode("thai") }
                                 Button("English subs") { model.setSubtitleMode("english") }
+                                Button("ไทย + English") { model.setSubtitleMode("both") }
                                 Button("ปิดซับ Off") { model.setSubtitleMode("off") }
                             } label: {
                                 Image(systemName: "captions.bubble")
@@ -89,8 +95,7 @@ struct PlayerView: View {
                             }
                         }
                         .padding(.horizontal, 8).padding(.vertical, 8)
-                        .background(.ultraThinMaterial, in: Capsule())
-                        .overlay(Capsule().stroke(hairline, lineWidth: 1))
+                        .glassCapsule()
                     }
                     .foregroundStyle(.white)
                     .padding(.horizontal, 20)
@@ -130,8 +135,7 @@ struct PlayerView: View {
                     .foregroundStyle(.white)
                     .padding(.horizontal, 20)
                     .padding(.vertical, 16)
-                    .background(.ultraThinMaterial, in: Capsule())
-                    .overlay(Capsule().stroke(hairline, lineWidth: 1))
+                    .glassCapsule()
                     .padding(.horizontal, 20)
                     .padding(.bottom, 20)
                 }
@@ -157,8 +161,7 @@ struct PlayerView: View {
             Image(systemName: icon)
                 .font(.system(size: size))
                 .frame(width: diameter, height: diameter)
-                .background(.ultraThinMaterial, in: Circle())
-                .overlay(Circle().stroke(hairline, lineWidth: 1))
+                .glassCircle()
         }
         .buttonStyle(PressScaleStyle())
     }
@@ -219,20 +222,84 @@ struct PressScaleStyle: ButtonStyle {
     }
 }
 
+/// iOS 26/27 Liquid Glass where available, frosted material fallback.
+struct GlassCapsule: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.glassEffect(.regular, in: Capsule())
+        } else {
+            content
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay(Capsule().stroke(Color.white.opacity(0.14), lineWidth: 1))
+        }
+    }
+}
+
+struct GlassCircle: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.glassEffect(.regular, in: Circle())
+        } else {
+            content
+                .background(.ultraThinMaterial, in: Circle())
+                .overlay(Circle().stroke(Color.white.opacity(0.14), lineWidth: 1))
+        }
+    }
+}
+
+extension View {
+    func glassCapsule() -> some View { modifier(GlassCapsule()) }
+    func glassCircle() -> some View { modifier(GlassCircle()) }
+}
+
 struct VLCVideoView: UIViewRepresentable {
-    let player: VLCMediaPlayer
+    let model: PlayerModel
     func makeUIView(context: Context) -> UIView {
         let view = UIView()
         view.backgroundColor = .black
-        player.drawable = view
+        model.attachDrawable(to: view)
         return view
     }
     func updateUIView(_ uiView: UIView, context: Context) {}
 }
 
+/// PiP-capable drawable for VLCKit 4.
+final class PiPDrawable: NSObject, VLCDrawable, VLCPictureInPictureDrawable,
+                         VLCPictureInPictureMediaControlling {
+    weak var container: UIView?
+    weak var player: VLCMediaPlayer?
+    var pipController: VLCPictureInPictureWindowControlling?
+
+    func addSubview(_ view: UIView) {
+        guard let container else { return }
+        view.frame = container.bounds
+        view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        container.addSubview(view)
+    }
+
+    var bounds: CGRect { container?.bounds ?? .zero }
+
+    func mediaController() -> VLCPictureInPictureMediaControlling { self }
+
+    func pictureInPictureReady() -> (VLCPictureInPictureWindowControlling) -> Void {
+        { [weak self] controller in self?.pipController = controller }
+    }
+
+    func play() { player?.play() }
+    func pause() { player?.pause() }
+    func seekBy(_ offset: Int64, completion: @escaping () -> Void) {
+        _ = player?.jump(withOffset: Int32(offset), completion: completion)
+    }
+    func mediaLength() -> Int64 { Int64(player?.media?.length.intValue ?? 0) }
+    func mediaTime() -> Int64 { Int64(player?.time.intValue ?? 0) }
+    func isMediaSeekable() -> Bool { player?.isSeekable ?? false }
+    func isMediaPlaying() -> Bool { player?.isPlaying ?? false }
+}
+
 @MainActor
 final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     let player = VLCMediaPlayer()
+    private let drawable = PiPDrawable()
     @Published var loading = true
     @Published var playing = false
     @Published var rate: Float = 1
@@ -247,6 +314,18 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     override init() {
         super.init()
         player.delegate = self
+        drawable.player = player
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        try? AVAudioSession.sharedInstance().setActive(true)
+    }
+
+    func attachDrawable(to view: UIView) {
+        drawable.container = view
+        player.drawable = drawable
+    }
+
+    func startPiP() {
+        drawable.pipController?.startPictureInPicture()
     }
 
     func start(_ ep: Episode) {
@@ -265,7 +344,6 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
                 ])
                 player.media = media
                 player.play()
-                // Japanese audio track
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
                     self?.selectJapaneseAudio()
                     self?.attachThaiSubs(ep)
@@ -278,58 +356,78 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     }
 
     private func selectJapaneseAudio() {
-        // VLCKit track indexes; pick first audio track (canonical MKV: JP first)
-        if let indexes = player.audioTrackIndexes as? [NSNumber], let first = indexes.first {
-            player.currentAudioTrackIndex = first.int32Value
-        }
+        // Canonical MKV: Japanese audio track first
+        player.audioTracks.first?.selectedExclusively = true
     }
 
     private func attachThaiSubs(_ ep: Episode) {
         let name = ep.id.replacingOccurrences(of: "|", with: "-")
         if let url = Bundle.main.url(forResource: name, withExtension: "ass") {
-            player.addPlaybackSlave(url, type: .subtitle, enforce: true)
+            _ = player.addPlaybackSlave(url, type: .subtitle, enforce: true)
         }
     }
 
     func seek(to fraction: Double) {
         position = fraction
-        player.position = Float(fraction)
+        player.position = fraction
     }
 
     func setSubtitleMode(_ mode: String) {
         if mode == "off" {
-            player.currentVideoSubTitleIndex = -1
+            player.deselectAllTextTracks()
             return
         }
-        guard let indexes = player.videoSubTitlesIndexes as? [NSNumber],
-              let names = player.videoSubTitlesNames as? [String] else { return }
-        let pairs = Array(zip(indexes, names))
-        let pick: NSNumber?
-        if mode == "english" {
-            pick = pairs.first { $0.1.lowercased().contains("english") || $0.1.lowercased() == "eng" }?.0
-                ?? pairs.first?.0
-        } else {
-            pick = pairs.last { $0.1.lowercased().contains("thai") }?.0
-                ?? pairs.last?.0
+        let tracks = player.textTracks
+        func isThai(_ t: VLCMediaPlayerTrack) -> Bool {
+            t.trackName.lowercased().contains("thai") || (t.language ?? "") == "tha"
         }
-        if let pick { player.currentVideoSubTitleIndex = pick.int32Value }
+        func isEnglish(_ t: VLCMediaPlayerTrack) -> Bool {
+            t.trackName.lowercased().contains("english") || (t.language ?? "") == "eng"
+        }
+        let thai = tracks.last(where: isThai) ?? tracks.last
+        let english = tracks.first(where: isEnglish) ?? tracks.first
+        switch mode {
+        case "english":
+            english?.selectedExclusively = true
+        case "both":
+            var selected: [VLCMediaPlayerTrack] = []
+            if let thai { selected.append(thai) }
+            if let english, english !== thai { selected.append(english) }
+            player.selectTextTracks(selected)
+        default:
+            thai?.selectedExclusively = true
+        }
     }
 
     func togglePlay() { player.isPlaying ? player.pause() : player.play() }
-    func jump(_ seconds: Int32) { if seconds >= 0 { player.jumpForward(seconds) } else { player.jumpBackward(-seconds) } }
+    func jump(_ seconds: Int32) {
+        if seconds >= 0 { player.jumpForward(Double(seconds)) }
+        else { player.jumpBackward(Double(-seconds)) }
+    }
     func setRate(_ r: Float) { rate = r; player.rate = r }
     func stop() { player.stop() }
 
-    nonisolated func mediaPlayerStateChanged(_ aNotification: Notification) {
+    nonisolated func mediaPlayerStateChanged(_ newState: VLCMediaPlayerState) {
         Task { @MainActor in
             playing = player.isPlaying
-            status = player.state == .buffering ? "กำลังบัฟเฟอร์ Buffering…" : "VLC state: \(player.state.rawValue)"
-            if player.state == .playing { loading = false }
-            if player.state == .error {
+            status = "VLC state: \(newState.rawValue)"
+            if newState == .playing { loading = false }
+            if newState == .error {
                 error = "Stream error"
                 loading = false
             }
+            drawable.pipController?.invalidatePlaybackState()
         }
+    }
+
+    nonisolated func mediaPlayerBufferingChanged(_ progress: Float) {
+        Task { @MainActor in
+            if progress < 1 { status = "กำลังบัฟเฟอร์ Buffering…" }
+        }
+    }
+
+    nonisolated func mediaPlayerLengthChanged(_ length: Int64) {
+        Task { @MainActor in drawable.pipController?.invalidatePlaybackState() }
     }
 
     nonisolated func mediaPlayerTimeChanged(_ aNotification: Notification) {
@@ -338,9 +436,9 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
             if let len = player.media?.length {
                 durationText = len.stringValue
                 let remain = max(0, len.intValue - player.time.intValue)
-                remainingText = "-" + VLCTime(int: Int32(remain)).stringValue
+                remainingText = "-" + VLCTime(int: remain).stringValue
             }
-            position = Double(player.position)
+            position = player.position
         }
     }
 }
