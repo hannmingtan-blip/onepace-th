@@ -12,7 +12,8 @@ target 'OnePaceTH' do
   pod 'MobileVLCKit', '3.7.5'
 end
 POD
-pod install
+pod install 2>&1 | tee pod.log
+if [ ! -d OnePaceTH.xcworkspace ]; then grep -iE 'error|\[!\]|warn' pod.log | head -40 | while IFS= read -r l; do echo "::error::$l"; done; ls -la; exit 1; fi
 xcodebuild clean build \
   -workspace OnePaceTH.xcworkspace \
   -scheme OnePaceTH \
