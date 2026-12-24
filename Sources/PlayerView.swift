@@ -19,6 +19,7 @@ struct PlayerView: View {
     @State private var showSubSettings = false
     @AppStorage("opth-sub-size") private var subSize: Double = 1.0
     @AppStorage("opth-sub-color") private var subColor: String = "white"
+    @AppStorage("opth-lang") private var lang = "th"
 
     private let glass = Color(red: 28/255, green: 28/255, blue: 30/255).opacity(0.72)
     private let hairline = Color.white.opacity(0.14)
@@ -71,7 +72,7 @@ struct PlayerView: View {
                             }
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(episode.title).font(.subheadline.bold())
-                                Text("ซับไทย").font(.caption2).opacity(0.7)
+                                Text(tr("ซับไทย", "Thai subs", lang)).font(.caption2).opacity(0.7)
                             }
                         }
                         .padding(.horizontal, 14).padding(.vertical, 8)
@@ -142,7 +143,7 @@ struct PlayerView: View {
                                 pokeControls()
                             } label: {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text("ตอนต่อไป")
+                                    Text(tr("ตอนต่อไป", "Next episode", lang))
                                         .font(.caption).opacity(0.75)
                                     Text(queue[idx + 1].title)
                                         .font(.subheadline.bold())
@@ -156,7 +157,7 @@ struct PlayerView: View {
                             Button {
                                 model.skipIntro(); pokeControls()
                             } label: {
-                                Text("ข้ามอินโทร")
+                                Text(tr("ข้ามอินโทร", "Skip Intro", lang))
                                     .font(.subheadline.bold())
                                     .foregroundStyle(.white)
                                     .padding(.horizontal, 18).padding(.vertical, 12)
