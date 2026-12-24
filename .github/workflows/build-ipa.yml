@@ -10,7 +10,7 @@ env:
   DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -21,14 +21,14 @@ jobs:
           name: OnePaceTH-unsigned-ipa
           path: build/OnePaceTH-unsigned.ipa
   screens:
-    runs-on: macos-15
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {id: new, device: "iPhone 17 Pro,OS=26.2"}
-          - {id: small, device: "iPhone SE (3rd generation),OS=18.6"}
+          - {id: new, runner: macos-26, device: "iPhone 17 Pro,OS=26.2"}
+          - {id: small, runner: macos-15-intel, device: "iPhone SE (3rd generation),OS=18.6"}
     steps:
       - uses: actions/checkout@v4
       - name: Test in the simulator
