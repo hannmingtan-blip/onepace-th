@@ -341,30 +341,30 @@ final class PiPDrawable: NSObject, VLCDrawable, VLCPictureInPictureDrawable,
     weak var player: VLCMediaPlayer?
     var pipController: VLCPictureInPictureWindowControlling?
 
-    func addSubview(_ view: UIView) {
+    @objc func addSubview(_ view: UIView) {
         guard let container else { return }
         view.frame = container.bounds
         view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         container.addSubview(view)
     }
 
-    var bounds: CGRect { container?.bounds ?? .zero }
+    @objc var bounds: CGRect { container?.bounds ?? .zero }
 
-    func mediaController() -> VLCPictureInPictureMediaControlling { self }
+    @objc var mediaController: VLCPictureInPictureMediaControlling { self }
 
-    func pictureInPictureReady() -> (VLCPictureInPictureWindowControlling) -> Void {
+    @objc var pictureInPictureReady: (VLCPictureInPictureWindowControlling) -> Void {
         { [weak self] controller in self?.pipController = controller }
     }
 
-    func play() { player?.play() }
-    func pause() { player?.pause() }
-    func seek(by offset: Int64, completion: @escaping () -> Void) {
+    @objc func play() { player?.play() }
+    @objc func pause() { player?.pause() }
+    @objc func seek(by offset: Int64, completion: @escaping () -> Void) {
         _ = player?.jump(withOffset: Int32(offset), completion: completion)
     }
-    func mediaLength() -> Int64 { Int64(player?.media?.length.intValue ?? 0) }
-    func mediaTime() -> Int64 { Int64(player?.time.intValue ?? 0) }
-    func isMediaSeekable() -> Bool { player?.isSeekable ?? false }
-    func isMediaPlaying() -> Bool { player?.isPlaying ?? false }
+    @objc func mediaLength() -> Int64 { Int64(player?.media?.length.intValue ?? 0) }
+    @objc func mediaTime() -> Int64 { Int64(player?.time.intValue ?? 0) }
+    @objc func isMediaSeekable() -> Bool { player?.isSeekable ?? false }
+    @objc func isMediaPlaying() -> Bool { player?.isPlaying ?? false }
 }
 
 @MainActor
