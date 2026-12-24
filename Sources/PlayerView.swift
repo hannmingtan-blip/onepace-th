@@ -9,6 +9,12 @@ struct PlayerView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var showControls = true
     @State private var hideTask: Task<Void, Never>?
+    @State private var showRemaining = true
+    @State private var scrubbing = false
+    @State private var scrubPosition: Double = 0
+
+    private let glass = Color(red: 28/255, green: 28/255, blue: 30/255).opacity(0.72)
+    private let hairline = Color.white.opacity(0.14)
 
     var body: some View {
         ZStack {
@@ -28,99 +34,150 @@ struct PlayerView: View {
                     Text("เล่นไม่ได้ Playback failed").font(.headline)
                     Text(error).font(.footnote).opacity(0.7)
                     Button("ลองอีกครั้ง Retry") { model.start(episode) }
+                        .padding(.horizontal, 18).padding(.vertical, 10)
+                        .background(glass, in: Capsule())
+                        .overlay(Capsule().stroke(hairline, lineWidth: 1))
                 }
                 .foregroundStyle(.white)
                 .padding()
             }
 
             if showControls {
-                // Top gradient + bar
                 VStack {
-                    HStack(spacing: 12) {
-                        Button { dismiss() } label: {
-                            Image(systemName: "chevron.left")
-                                .font(.headline)
-                                .frame(width: 42, height: 42)
-                                .background(.ultraThinMaterial, in: Circle())
-                        }
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(episode.title).font(.headline)
-                            Text("One Pace TH · ซับไทย").font(.caption).opacity(0.7)
-                        }
-                        Spacer()
-                        Menu {
-                            ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0], id: \.self) { rate in
-                                Button("\(rate, specifier: "%g")×") { model.setRate(Float(rate)) }
+                    // Top bar: floating glass clusters
+                    HStack(alignment: .top) {
+                        HStack(spacing: 10) {
+                            Button { dismiss() } label: {
+                                Image(systemName: "chevron.left")
+                                    .font(.headline)
+                                    .frame(width: 36, height: 36)
                             }
-                        } label: {
-                            Text("\(model.rate, specifier: "%g")×")
-                                .font(.subheadline.bold())
-                                .padding(.horizontal, 14).frame(height: 42)
-                                .background(.ultraThinMaterial, in: Capsule())
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(episode.title).font(.subheadline.bold())
+                                Text("One Pace TH · ซับไทย").font(.caption2).opacity(0.7)
+                            }
                         }
+                        .padding(.horizontal, 14).padding(.vertical, 8)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .overlay(Capsule().stroke(hairline, lineWidth: 1))
+
+                        Spacer()
+
+                        HStack(spacing: 4) {
+                            Menu {
+                                ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0], id: \.self) { rate in
+                                    Button("\(rate, specifier: "%g")×") { model.setRate(Float(rate)) }
+                                }
+                            } label: {
+                                Text("\(model.rate, specifier: "%g")×")
+                                    .font(.subheadline.bold())
+                                    .frame(width: 52, height: 36)
+                            }
+                            Menu {
+                                Button("ซับไทย Thai") { model.setSubtitles(enabled: true) }
+                                Button("ปิดซับ Off") { model.setSubtitles(enabled: false) }
+                            } label: {
+                                Image(systemName: "captions.bubble")
+                                    .font(.headline)
+                                    .frame(width: 44, height: 36)
+                            }
+                        }
+                        .padding(.horizontal, 8).padding(.vertical, 8)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .overlay(Capsule().stroke(hairline, lineWidth: 1))
                     }
                     .foregroundStyle(.white)
                     .padding(.horizontal, 20)
                     .padding(.top, 8)
-                    Spacer()
-                }
-                .background(
-                    LinearGradient(colors: [.black.opacity(0.55), .clear],
-                                   startPoint: .top, endPoint: .center)
-                        .ignoresSafeArea()
-                        .allowsHitTesting(false)
-                )
 
-                // Centre transport controls
-                HStack(spacing: 44) {
-                    Button { model.jump(-10); pokeControls() } label: {
-                        Image(systemName: "gobackward.10")
-                            .font(.system(size: 34))
-                            .frame(width: 64, height: 64)
-                            .background(.ultraThinMaterial, in: Circle())
-                    }
-                    Button { model.togglePlay(); pokeControls() } label: {
-                        Image(systemName: model.playing ? "pause.fill" : "play.fill")
-                            .font(.system(size: 40))
-                            .frame(width: 84, height: 84)
-                            .background(.ultraThinMaterial, in: Circle())
-                    }
-                    Button { model.jump(10); pokeControls() } label: {
-                        Image(systemName: "goforward.10")
-                            .font(.system(size: 34))
-                            .frame(width: 64, height: 64)
-                            .background(.ultraThinMaterial, in: Circle())
-                    }
-                }
-                .foregroundStyle(.white)
-
-                // Bottom scrubber
-                VStack {
                     Spacer()
-                    HStack(spacing: 12) {
-                        Text(model.timeText).font(.caption.monospacedDigit())
-                        Slider(value: Binding(
-                            get: { model.position },
-                            set: { model.seek(to: $0); pokeControls() }
-                        ), in: 0...1)
-                        .tint(.white)
-                        Text(model.durationText).font(.caption.monospacedDigit())
+
+                    // Centre transport
+                    HStack(spacing: 40) {
+                        transportButton("gobackward.10", size: 32, diameter: 64) {
+                            model.jump(-10); pokeControls()
+                        }
+                        transportButton(model.playing ? "pause.fill" : "play.fill",
+                                        size: 38, diameter: 84) {
+                            model.togglePlay(); pokeControls()
+                        }
+                        transportButton("goforward.10", size: 32, diameter: 64) {
+                            model.jump(10); pokeControls()
+                        }
                     }
                     .foregroundStyle(.white)
-                    .padding(.horizontal, 26)
-                    .padding(.bottom, 26)
+
+                    Spacer()
+
+                    // Bottom floating pill: scrubber
+                    HStack(spacing: 12) {
+                        Text(model.timeText)
+                            .font(.caption.monospacedDigit())
+                            .frame(width: 52, alignment: .trailing)
+                        scrubTrack
+                        Button { showRemaining.toggle() } label: {
+                            Text(showRemaining ? model.remainingText : model.durationText)
+                                .font(.caption.monospacedDigit())
+                                .frame(width: 52, alignment: .leading)
+                        }
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 16)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .overlay(Capsule().stroke(hairline, lineWidth: 1))
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 20)
                 }
-                .background(
-                    LinearGradient(colors: [.clear, .black.opacity(0.55)],
-                                   startPoint: .center, endPoint: .bottom)
-                        .ignoresSafeArea()
-                        .allowsHitTesting(false)
-                )
+                .transition(.opacity)
             }
         }
         .navigationBarHidden(true)
         .onAppear { model.start(episode); pokeControls() }
         .onDisappear { model.stop() }
+    }
+
+    private func transportButton(_ icon: String, size: CGFloat, diameter: CGFloat,
+                                 action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: size))
+                .frame(width: diameter, height: diameter)
+                .background(.ultraThinMaterial, in: Circle())
+                .overlay(Circle().stroke(hairline, lineWidth: 1))
+        }
+        .buttonStyle(PressScaleStyle())
+    }
+
+    private var scrubTrack: some View {
+        GeometryReader { geo in
+            let width = geo.size.width
+            let fraction = scrubbing ? scrubPosition : model.position
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.white.opacity(0.25))
+                    .frame(height: scrubbing ? 8 : 4)
+                Capsule().fill(Color.white)
+                    .frame(width: max(0, width * fraction),
+                           height: scrubbing ? 8 : 4)
+            }
+            .frame(height: 28)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        scrubbing = true
+                        scrubPosition = min(1, max(0, value.location.x / width))
+                        pokeControls()
+                    }
+                    .onEnded { _ in
+                        model.seek(to: scrubPosition)
+                        scrubbing = false
+                        pokeControls()
+                    }
+            )
+            .animation(.spring(response: 0.3, dampingFraction: 0.8), value: scrubbing)
+        }
+        .frame(height: 28)
     }
 
     private func toggleControls() {
@@ -131,11 +188,20 @@ struct PlayerView: View {
     private func pokeControls() {
         hideTask?.cancel()
         hideTask = Task {
-            try? await Task.sleep(nanoseconds: 3_500_000_000)
-            if !Task.isCancelled && model.playing {
-                withAnimation(.easeInOut(duration: 0.25)) { showControls = false }
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            if !Task.isCancelled && model.playing && !scrubbing {
+                withAnimation(.easeInOut(duration: 0.4)) { showControls = false }
             }
         }
+    }
+}
+
+struct PressScaleStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.92 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 0.7),
+                       value: configuration.isPressed)
     }
 }
 
@@ -158,6 +224,7 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     @Published var rate: Float = 1
     @Published var timeText = "0:00"
     @Published var durationText = "--:--"
+    @Published var remainingText = "-:--"
     @Published var position: Double = 0
     @Published var error: String?
     @Published var status = "กำลังโหลด Loading…"
@@ -215,6 +282,17 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         player.position = Float(fraction)
     }
 
+    func setSubtitles(enabled: Bool) {
+        if enabled {
+            if let indexes = player.videoSubTitlesIndexes as? [NSNumber],
+               let last = indexes.last {
+                player.currentVideoSubTitleIndex = last.int32Value
+            }
+        } else {
+            player.currentVideoSubTitleIndex = -1
+        }
+    }
+
     func togglePlay() { player.isPlaying ? player.pause() : player.play() }
     func jump(_ seconds: Int32) { if seconds >= 0 { player.jumpForward(seconds) } else { player.jumpBackward(-seconds) } }
     func setRate(_ r: Float) { rate = r; player.rate = r }
@@ -235,7 +313,11 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     nonisolated func mediaPlayerTimeChanged(_ aNotification: Notification) {
         Task { @MainActor in
             timeText = player.time.stringValue
-            if let len = player.media?.length { durationText = len.stringValue }
+            if let len = player.media?.length {
+                durationText = len.stringValue
+                let remain = max(0, len.intValue - player.time.intValue)
+                remainingText = "-" + VLCTime(int: Int32(remain)).stringValue
+            }
             position = Double(player.position)
         }
     }
