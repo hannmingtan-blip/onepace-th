@@ -29,11 +29,16 @@ struct PlayerView: View {
             VLCVideoView(model: model)
                 .ignoresSafeArea()
             // Transparent tap layer above VLC's view (which swallows
-            // touches), below the controls.
-            Color.clear
-                .contentShape(Rectangle())
-                .ignoresSafeArea()
-                .onTapGesture { toggleControls() }
+            // touches), below the controls. Double-tap sides = ±10s.
+            HStack(spacing: 0) {
+                Color.clear.contentShape(Rectangle())
+                    .onTapGesture(count: 2) { model.jump(-10); pokeControls() }
+                    .onTapGesture { toggleControls() }
+                Color.clear.contentShape(Rectangle())
+                    .onTapGesture(count: 2) { model.jump(10); pokeControls() }
+                    .onTapGesture { toggleControls() }
+            }
+            .ignoresSafeArea()
 
             if model.loading {
                 VStack(spacing: 10) {
@@ -183,6 +188,15 @@ struct PlayerView: View {
             }
         }
         .navigationBarHidden(true)
+        .onChange(of: model.position) { pos in
+            if pos > 0.01 { Library.save(episode, fraction: pos) }
+        }
+        .onChange(of: model.ended) { ended in
+            if ended && hasNext {
+                idx += 1
+                model.playNext(episode)
+            }
+        }
         .onChange(of: model.playing) { isPlaying in
             if !isPlaying {
                 hideTask?.cancel()
@@ -414,6 +428,7 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     @Published var remainingText = "-:--"
     @Published var position: Double = 0
     @Published var error: String?
+    @Published var ended = false
     @Published var status = "กำลังโหลด Loading…"
     private var started = false
 
@@ -450,7 +465,9 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         Task {
             do {
                 status = "กำลังหาไฟล์ Resolving stream…"
-                let stream = try await Catalog.resolveStream(ep)
+                let stream = Downloads.isDownloaded(ep)
+                    ? Downloads.localURL(ep)
+                    : try await Catalog.resolveStream(ep)
                 status = "เชื่อมต่อ \(stream.host ?? "")\(stream.path)"
                 guard let media = VLCMedia(url: stream) else { throw URLError(.badURL) }
                 media.addOptions([
@@ -463,8 +480,13 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
                 player.media = media
                 player.play()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
-                    self?.selectJapaneseAudio()
-                    self?.attachThaiSubs(ep)
+                    guard let self else { return }
+                    self.selectJapaneseAudio()
+                    self.attachThaiSubs(ep)
+                    let resume = Library.fraction(ep)
+                    if resume > 0.02 && resume < 0.9 {
+                        self.player.position = resume
+                    }
                 }
             } catch {
                 self.error = error.localizedDescription
@@ -530,6 +552,7 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         started = false
         loading = true
         error = nil
+        ended = false
         position = 0
         start(ep)
     }
@@ -547,6 +570,7 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
             playing = player.isPlaying
             status = "VLC state: \(newState.rawValue)"
             if newState == .playing { loading = false }
+            if newState == .stopped && position > 0.9 { ended = true }
             if newState == .error {
                 error = "Stream error"
                 loading = false
