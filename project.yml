@@ -6,7 +6,7 @@ options:
 packages:
   VLCKit:
     url: https://code.videolan.org/videolan/VLCKit.git
-    branch: master
+    revision: 55468e6a5363c9d168230e6301beeabc6a38dfdf
 targets:
   OnePaceTH:
     type: application
