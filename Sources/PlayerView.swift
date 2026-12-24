@@ -71,7 +71,7 @@ struct PlayerView: View {
                             }
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(episode.title).font(.subheadline.bold())
-                                Text("One Pace TH · ซับไทย").font(.caption2).opacity(0.7)
+                                Text("ซับไทย").font(.caption2).opacity(0.7)
                             }
                         }
                         .padding(.horizontal, 14).padding(.vertical, 8)
@@ -142,7 +142,7 @@ struct PlayerView: View {
                                 pokeControls()
                             } label: {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text("ตอนต่อไป Next episode")
+                                    Text("ตอนต่อไป")
                                         .font(.caption).opacity(0.75)
                                     Text(queue[idx + 1].title)
                                         .font(.subheadline.bold())
@@ -156,7 +156,7 @@ struct PlayerView: View {
                             Button {
                                 model.skipIntro(); pokeControls()
                             } label: {
-                                Text("ข้ามอินโทร  Skip Intro")
+                                Text("ข้ามอินโทร")
                                     .font(.subheadline.bold())
                                     .foregroundStyle(.white)
                                     .padding(.horizontal, 18).padding(.vertical, 12)
