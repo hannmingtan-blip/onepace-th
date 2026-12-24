@@ -135,35 +135,43 @@ struct PlayerView: View {
 
                     HStack {
                         Spacer()
-                        if model.position < 0.15 {
-                            Button {
-                                model.skipIntro(); pokeControls()
-                            } label: {
-                                Text("ข้ามอินโทร Skip intro")
-                                    .font(.subheadline.bold())
-                                    .padding(.horizontal, 16).padding(.vertical, 10)
-                                    .glassCapsule()
-                            }
-                        }
-                        if hasNext {
+                        if model.position > 0.92 && hasNext {
                             Button {
                                 idx += 1
                                 model.playNext(episode)
                                 pokeControls()
                             } label: {
-                                HStack(spacing: 6) {
-                                    Text("ตอนต่อไป Next")
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("ตอนต่อไป Next episode")
+                                        .font(.caption).opacity(0.75)
+                                    Text(queue[idx + 1].title)
                                         .font(.subheadline.bold())
-                                    Image(systemName: "forward.end.fill")
                                 }
-                                .padding(.horizontal, 16).padding(.vertical, 10)
-                                .glassCapsule()
+                                .foregroundStyle(.black)
+                                .padding(.horizontal, 18).padding(.vertical, 12)
+                                .background(.white, in: RoundedRectangle(cornerRadius: 12))
                             }
+                            .buttonStyle(PressScaleStyle())
+                        } else if model.position < 0.12 {
+                            Button {
+                                model.skipIntro(); pokeControls()
+                            } label: {
+                                Text("ข้ามอินโทร  Skip Intro")
+                                    .font(.subheadline.bold())
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 18).padding(.vertical, 12)
+                                    .background(Color.black.opacity(0.55),
+                                                in: RoundedRectangle(cornerRadius: 8))
+                                    .overlay(RoundedRectangle(cornerRadius: 8)
+                                        .stroke(Color.white.opacity(0.85), lineWidth: 1.5))
+                            }
+                            .buttonStyle(PressScaleStyle())
                         }
                     }
-                    .foregroundStyle(.white)
                     .padding(.horizontal, 20)
-                    .padding(.bottom, 12)
+                    .padding(.bottom, 14)
+                    .animation(.spring(response: 0.35, dampingFraction: 0.85),
+                               value: model.position > 0.92)
 
                     // Bottom floating pill: scrubber
                     HStack(spacing: 12) {
