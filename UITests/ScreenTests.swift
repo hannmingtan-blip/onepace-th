@@ -17,12 +17,22 @@ final class ScreenTests: XCTestCase {
         try? image.pngRepresentation.write(to: URL(fileURLWithPath: "\(folder)/\(name).png"))
     }
 
-    /// Every button must be fully on screen.
+    /// Every button of the player must be fully on screen. Works on a
+    /// snapshot, because the controls can fade away during the check.
     private func checkFits(_ where_: String) {
-        let screen = app.windows.firstMatch.frame.insetBy(dx: -1, dy: -1)
-        for button in app.buttons.allElementsBoundByIndex where button.exists && button.isHittable {
-            XCTAssertTrue(screen.contains(button.frame), "\(where_): \(button.label) \(button.frame) outside \(screen)")
+        guard let root = try? app.snapshot() else { return XCTFail("\(where_): no snapshot") }
+        let screen = root.frame.insetBy(dx: -1, dy: -1)
+        let controls = ["close", "rotate", "tracks", "more", "play-pause", "position"]
+        var buttons = 0
+        func visit(_ item: XCUIElementSnapshot) {
+            if controls.contains(item.identifier), !item.frame.isEmpty {
+                buttons += 1
+                XCTAssertTrue(screen.contains(item.frame), "\(where_): \(item.label) \(item.frame) outside \(screen)")
+            }
+            item.children.forEach(visit)
         }
+        visit(root)
+        XCTAssertGreaterThan(buttons, 2, "\(where_): no controls found")
     }
 
     func testBrowse() {
@@ -31,6 +41,11 @@ final class ScreenTests: XCTestCase {
         XCTAssertTrue(app.buttons["play"].waitForExistence(timeout: 20))
         sleep(6)
         shot("1-home")
+        app.buttons["settings"].tap()
+        sleep(2)
+        shot("7-settings")
+        app.navigationBars.buttons.allElementsBoundByIndex.last?.tap()
+        sleep(1)
         app.swipeUp()
         sleep(4)
         shot("2-home-shelves")
@@ -47,12 +62,6 @@ final class ScreenTests: XCTestCase {
         app.tabBars.buttons.element(boundBy: 2).tap()
         sleep(4)
         shot("6-search")
-        app.tabBars.buttons.element(boundBy: 0).tap()
-        app.navigationBars.buttons.firstMatch.tap()
-        sleep(1)
-        if app.buttons["settings"].waitForExistence(timeout: 5) { app.buttons["settings"].tap() }
-        sleep(1)
-        shot("7-settings")
     }
 
     func testPlayer() {
@@ -72,6 +81,9 @@ final class ScreenTests: XCTestCase {
         print("STARTUP SECONDS \(Date().timeIntervalSince(began))")
         sleep(5)
         shot("p2-playing")
+        showControls()
+        print("SUBTITLE \(app.buttons["tracks"].value ?? "nil")")
+        XCTAssertEqual(app.buttons["tracks"].value as? String, "ไทย", "Thai subtitles are not on")
         showControls()
         shot("p3-portrait")
         checkFits("portrait")

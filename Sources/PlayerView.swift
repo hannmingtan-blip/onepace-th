@@ -224,6 +224,13 @@ struct PlayerView: View {
             }
         } label: { menuIcon("captions.bubble") }
             .accessibilityLabel(Text(tr("เสียงและซับไตเติล", "Audio and Subtitles", lang)))
+            .accessibilityValue(Text(model.shownSubtitle.map {
+                switch $0 {
+                case .thai: return "ไทย"
+                case .english: return tr("อังกฤษ", "English", lang)
+                case .off: return tr("ปิด", "Off", lang)
+                }
+            } ?? ""))
             .accessibilityIdentifier("tracks")
     }
 

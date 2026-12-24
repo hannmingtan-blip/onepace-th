@@ -258,9 +258,10 @@ struct Artwork<Content: View>: View {
             .clipped()
             .overlay {
                 LinearGradient(stops: [.init(color: .black.opacity(0.35), location: 0),
-                                       .init(color: .clear, location: 0.25),
-                                       .init(color: .clear, location: 0.4),
-                                       .init(color: .black, location: 1)],
+                                       .init(color: .clear, location: 0.22),
+                                       .init(color: .clear, location: 0.38),
+                                       .init(color: .black.opacity(0.75), location: 0.64),
+                                       .init(color: .black, location: 0.86)],
                                startPoint: .top, endPoint: .bottom)
             }
         }

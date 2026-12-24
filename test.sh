@@ -8,5 +8,5 @@ TEST_RUNNER_SHOTS="$PWD/build/shots" xcodebuild test \
   -destination "platform=iOS Simulator,name=$1" \
   -derivedDataPath build/DerivedData \
   CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- 2>&1 | tee build.log \
-  | grep -E "error:|warning: .*Sources|STARTUP|POSITION|Test Case|\*\* TEST"
+  | grep -E "error:|warning: .*Sources|STARTUP|SUBTITLE|POSITION|Test Case|\*\* TEST"
 exit "${PIPESTATUS[0]}"

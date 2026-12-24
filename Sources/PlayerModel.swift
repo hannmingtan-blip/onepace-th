@@ -20,6 +20,7 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     @Published private(set) var duration = 0.0
     @Published private(set) var rate: Float = 1
     @Published private(set) var subtitles = SubtitleMode.thai
+    @Published private(set) var shownSubtitle: SubtitleMode?   // nil until a track is on
     @Published private(set) var audioIndex = 0
     @Published private(set) var audioNames: [String] = []
     @Published private(set) var intro: Range<Double>?
@@ -34,6 +35,9 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     private var ignoreTimeUntil = Date.distantPast
     private var lastSaved = 0.0
     private var thaiFile: URL?
+    private var thaiTask: Task<Void, Never>?
+    private var thaiTrackID: String?
+    private var otherTrackIDs: Set<String> = []      // everything but the current Thai file
     private var attachedColor = ""
 
     var isThaiAvailable: Bool { episode.map(ThaiSubs.hasThai) ?? false }
@@ -59,6 +63,7 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         saveProgress()
         startTask?.cancel()
         setupTask?.cancel()
+        thaiTask?.cancel()
         if player.media != nil { player.stop() }
         episode = ep
         started = false
@@ -72,6 +77,8 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         intro = nil
         audioNames = []
         thaiFile = nil
+        thaiTrackID = nil
+        shownSubtitle = nil
         startTask = Task {
             do {
                 let stream = Downloads.shared.isDownloaded(ep)
@@ -100,6 +107,7 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         saveProgress()
         startTask?.cancel()
         setupTask?.cancel()
+        thaiTask?.cancel()
         sleepTask?.cancel()
         player.stop()
         let remote = MPRemoteCommandCenter.shared()
@@ -171,14 +179,12 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
                 self.player.rate = self.rate
                 self.findIntro()
                 self.thaiFile = ThaiSubs.url(ep)
+                self.otherTrackIDs = Set(self.player.textTracks.map(\.trackId))
                 self.applySubtitleStyle(attach: true)
+                self.setSubtitles(self.subtitles == .thai && self.thaiFile == nil ? .english : self.subtitles)
                 self.started = true
                 self.slow = false
                 self.updateNowPlaying()
-                // An added subtitle file takes a moment to become a track.
-                try? await Task.sleep(nanoseconds: 700_000_000)
-                guard !Task.isCancelled else { return }
-                self.setSubtitles(self.subtitles == .thai && self.thaiFile == nil ? .english : self.subtitles)
                 return
             }
         }
@@ -213,15 +219,51 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         case .off:
             player.deselectAllTextTracks()
         case .thai:
-            // The bundled file is always the last track added.
-            if thaiFile != nil { tracks.last?.isSelectedExclusively = true }
+            // Until the file has become a track, show nothing rather than
+            // whichever language the video would pick by itself.
+            if let thai = tracks.first(where: { $0.trackId == thaiTrackID }) {
+                thai.isSelectedExclusively = true
+            } else {
+                player.deselectAllTextTracks()
+            }
         case .english:
-            let embedded = thaiFile == nil ? tracks : Array(tracks.dropLast())
+            let embedded = tracks.filter { otherTrackIDs.contains($0.trackId) }
             let english = embedded.first {
                 ["eng", "en", "english"].contains(($0.language ?? "").lowercased())
                     || $0.trackName.lowercased().contains("english")
             }
             (english ?? embedded.first)?.isSelectedExclusively = true
+        }
+        shownSubtitle = mode == .thai && thaiTrackID == nil ? nil : mode
+    }
+
+    /// An added subtitle file becomes a track after a moment, longer on a slow
+    /// connection, and not always as the last one: find it by its new ID.
+    private func waitForThaiTrack() {
+        if let thaiTrackID { otherTrackIDs.insert(thaiTrackID) }
+        thaiTrackID = nil
+        thaiTask?.cancel()
+        thaiTask = Task { [weak self] in
+            for _ in 0..<300 {
+                try? await Task.sleep(nanoseconds: 100_000_000)
+                guard let self, !Task.isCancelled else { return }
+                let tracks = self.player.textTracks
+                guard let new = tracks.first(where: {
+                    // The video's own subtitles all name their language.
+                    !self.otherTrackIDs.contains($0.trackId)
+                        && ["", "th", "tha", "thai", "und"].contains(($0.language ?? "").lowercased())
+                }) else {
+                    // Embedded tracks can also turn up late.
+                    self.otherTrackIDs.formUnion(tracks.map(\.trackId))
+                    continue
+                }
+                self.thaiTrackID = new.trackId
+                self.otherTrackIDs.formUnion(tracks.map(\.trackId).filter { $0 != new.trackId })
+                self.setSubtitles(self.subtitles)
+                return
+            }
+            guard let self, !Task.isCancelled, self.subtitles == .thai else { return }
+            self.setSubtitles(.english)
         }
     }
 
@@ -236,6 +278,7 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         attachedColor = color
         let file = Self.recoloured(thaiFile, color)
         _ = player.addPlaybackSlave(file, type: .subtitle, enforce: subtitles == .thai)
+        waitForThaiTrack()
     }
 
     private static func recoloured(_ file: URL, _ color: String) -> URL {
