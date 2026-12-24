@@ -42,7 +42,10 @@ final class Downloads: ObservableObject {
     }
 
     static func isDownloaded(_ ep: Episode) -> Bool {
-        FileManager.default.fileExists(atPath: localURL(ep).path)
+        let path = localURL(ep).path
+        let size = (try? FileManager.default.attributesOfItem(
+            atPath: path)[.size] as? Int) ?? 0
+        return size > 1_000_000
     }
 
     func download(_ ep: Episode) {
@@ -51,9 +54,18 @@ final class Downloads: ObservableObject {
         Task {
             do {
                 let stream = try await Catalog.resolveStream(ep)
-                let (temp, _) = try await URLSession.shared.download(from: stream)
+                let (temp, response) = try await URLSession.shared.download(from: stream)
+                if let http = response as? HTTPURLResponse,
+                   http.statusCode >= 400 {
+                    throw URLError(.badServerResponse)
+                }
+                let size = (try? FileManager.default.attributesOfItem(
+                    atPath: temp.path)[.size] as? Int) ?? 0
+                guard size > 1_000_000 else { throw URLError(.zeroByteResource) }
                 try FileManager.default.moveItem(at: temp, to: Self.localURL(ep))
-            } catch {}
+            } catch {
+                print("Download failed for \(ep.id): \(error)")
+            }
             active[ep.id] = nil
             objectWillChange.send()
         }
