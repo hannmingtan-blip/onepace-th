@@ -1,6 +1,7 @@
 import SwiftUI
 import VLCKit
 import AVFoundation
+import AVKit
 
 /// Clean-source playback: canonical MKV streamed from Pixeldrain,
 /// Japanese audio, bundled Thai ASS as external subtitle slave.
@@ -93,6 +94,9 @@ struct PlayerView: View {
                                     .frame(width: 48, height: 48)
                                     .glassCircle()
                             }
+                            AirPlayButton()
+                                .frame(width: 48, height: 48)
+                                .glassCircle()
                             Button { model.startPiP() } label: {
                                 Image(systemName: "pip.enter")
                                     .font(.headline)
@@ -381,6 +385,18 @@ struct GlassCircle: ViewModifier {
 extension View {
     func glassCapsule() -> some View { modifier(GlassCapsule()) }
     func glassCircle() -> some View { modifier(GlassCircle()) }
+}
+
+/// Native AirPlay route picker, Apple-style.
+struct AirPlayButton: UIViewRepresentable {
+    func makeUIView(context: Context) -> AVRoutePickerView {
+        let view = AVRoutePickerView()
+        view.tintColor = .white
+        view.activeTintColor = .white
+        view.prioritizesVideoDevices = true
+        return view
+    }
+    func updateUIView(_ uiView: AVRoutePickerView, context: Context) {}
 }
 
 struct VLCVideoView: UIViewRepresentable {
