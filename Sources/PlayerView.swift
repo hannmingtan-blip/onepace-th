@@ -13,6 +13,9 @@ struct PlayerView: View {
     @State private var showRemaining = true
     @State private var scrubbing = false
     @State private var scrubPosition: Double = 0
+    @State private var showSubSettings = false
+    @AppStorage("opth-sub-size") private var subSize: Double = 1.0
+    @AppStorage("opth-sub-color") private var subColor: String = "white"
 
     private let glass = Color(red: 28/255, green: 28/255, blue: 30/255).opacity(0.72)
     private let hairline = Color.white.opacity(0.14)
@@ -88,6 +91,8 @@ struct PlayerView: View {
                                 Button("English subs") { model.setSubtitleMode("english") }
                                 Button("ไทย + English") { model.setSubtitleMode("both") }
                                 Button("ปิดซับ Off") { model.setSubtitleMode("off") }
+                                Divider()
+                                Button("ขนาดและสีซับ Subtitle style…") { showSubSettings = true }
                             } label: {
                                 Image(systemName: "captions.bubble")
                                     .font(.headline)
@@ -151,7 +156,17 @@ struct PlayerView: View {
                 pokeControls()
             }
         }
-        .onAppear { model.start(episode); pokeControls() }
+        .sheet(isPresented: $showSubSettings) {
+            SubtitleStyleSheet(size: $subSize, color: $subColor) {
+                model.applySubtitleStyle(size: Float(subSize), color: subColor)
+            }
+            .presentationDetents([.height(340)])
+            .presentationDragIndicator(.visible)
+        }
+        .onAppear {
+            model.applySubtitleStyle(size: Float(subSize), color: subColor)
+            model.start(episode); pokeControls()
+        }
         .onDisappear { model.stop() }
     }
 
@@ -210,6 +225,70 @@ struct PlayerView: View {
                 withAnimation(.easeInOut(duration: 0.4)) { showControls = false }
             }
         }
+    }
+}
+
+struct SubtitleStyleSheet: View {
+    @Binding var size: Double
+    @Binding var color: String
+    var onChange: () -> Void
+
+    private let colors: [(String, Color)] = [
+        ("white", .white), ("yellow", .yellow), ("cyan", .cyan),
+        ("green", .green), ("pink", .pink)
+    ]
+    private var previewColor: Color {
+        colors.first { $0.0 == color }?.1 ?? .white
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            Text("ซับไตเติล Subtitles")
+                .font(.title3.bold())
+
+            ZStack {
+                RoundedRectangle(cornerRadius: 16).fill(Color.black)
+                Text("ข้าจะเป็นราชาโจรสลัด!")
+                    .font(.system(size: 22 * size, weight: .semibold))
+                    .foregroundStyle(previewColor)
+                    .shadow(color: .black, radius: 2, y: 1)
+            }
+            .frame(height: 84)
+
+            VStack(alignment: .leading, spacing: 10) {
+                Text("ขนาด Size").font(.subheadline).foregroundStyle(.secondary)
+                Picker("Size", selection: $size) {
+                    Text("เล็ก").tag(0.75)
+                    Text("ปกติ").tag(1.0)
+                    Text("ใหญ่").tag(1.3)
+                    Text("ใหญ่มาก").tag(1.6)
+                }
+                .pickerStyle(.segmented)
+            }
+
+            VStack(alignment: .leading, spacing: 10) {
+                Text("สี Colour").font(.subheadline).foregroundStyle(.secondary)
+                HStack(spacing: 16) {
+                    ForEach(colors, id: \.0) { name, swatch in
+                        Button {
+                            color = name
+                        } label: {
+                            Circle()
+                                .fill(swatch)
+                                .frame(width: 36, height: 36)
+                                .overlay(Circle().stroke(
+                                    color == name ? Color.accentColor : Color.white.opacity(0.25),
+                                    lineWidth: color == name ? 3 : 1))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            Spacer()
+        }
+        .padding(24)
+        .onChange(of: size) { _ in onChange() }
+        .onChange(of: color) { _ in onChange() }
     }
 }
 
@@ -324,6 +403,16 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         player.drawable = drawable
     }
 
+    private var subColorValue: Int = 16777215
+
+    func applySubtitleStyle(size: Float, color: String) {
+        player.currentSubTitleFontScale = size
+        subColorValue = [
+            "white": 16777215, "yellow": 16776960, "cyan": 65535,
+            "green": 65280, "pink": 16711935
+        ][color] ?? 16777215
+    }
+
     func startPiP() {
         drawable.pipController?.startPictureInPicture()
     }
@@ -341,6 +430,8 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
                     "network-caching": 1500,
                     "http-reconnect": true,
                     "http-user-agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15",
+                    "freetype-color": subColorValue,
+                    "freetype-background-opacity": 0,
                 ])
                 player.media = media
                 player.play()
