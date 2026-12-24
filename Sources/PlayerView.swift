@@ -1,894 +1,395 @@
-import SwiftUI
-import VLCKit
-import AVFoundation
 import AVKit
-import MediaPlayer
+import SwiftUI
 
-/// Clean-source playback: canonical MKV streamed from Pixeldrain,
-/// Japanese audio, bundled Thai ASS as external subtitle slave.
+/// Laid out like the iOS system player, which cannot open MKV itself.
 struct PlayerView: View {
     let queue: [Episode]
-    @State private var idx = 0
-    var episode: Episode { queue[min(idx, queue.count - 1)] }
-    var hasNext: Bool { idx + 1 < queue.count }
     @StateObject private var model = PlayerModel()
     @Environment(\.dismiss) private var dismiss
-    @State private var showControls = true
-    @State private var hideTask: Task<Void, Never>?
-    @State private var showRemaining = true
-    @State private var scrubbing = false
-    @State private var scrubPosition: Double = 0
-    @State private var showSubSettings = false
-    @State private var introSkipped = false
-    @State private var locked = false
-    @State private var showInfo = false
-    @AppStorage("opth-sub-size") private var subSize: Double = 1.0
-    @AppStorage("opth-sub-color") private var subColor: String = "white"
     @AppStorage("opth-lang") private var lang = "th"
+    @AppStorage("opth-sub-size") private var subtitleSize = 1.0
+    @AppStorage("opth-sub-color") private var subtitleColor = "white"
+    @State private var index = 0
+    @State private var controls = true
+    @State private var hideTask: Task<Void, Never>?
+    @State private var scrub: Double?
+    @State private var scrubStart: Double?
+    @State private var showStyle = false
 
-    private let glass = Color(red: 28/255, green: 28/255, blue: 30/255).opacity(0.72)
-    private let hairline = Color.white.opacity(0.14)
+    private var episode: Episode { queue[min(index, queue.count - 1)] }
+    private var next: Episode? { index + 1 < queue.count ? queue[index + 1] : nil }
 
     var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-            VLCVideoView(model: model)
-                .ignoresSafeArea()
-            tapLayer
-            statusOverlay
-            if locked { unlockOverlay }
-            if showControls && !locked { controls }
-        }
-        .navigationBarHidden(true)
-        .onChange(of: model.position) { pos in
-            if pos > 0.01 { Library.save(episode, fraction: pos) }
-        }
-        .onChange(of: model.ended) { ended in
-            if ended && hasNext {
-                idx += 1
-                introSkipped = false
-                model.playNext(episode)
-            }
-        }
-        .onChange(of: model.playing) { isPlaying in
-            if !isPlaying {
-                hideTask?.cancel()
-                withAnimation(.easeInOut(duration: 0.25)) { showControls = true }
-            } else {
-                pokeControls()
-            }
-        }
-        .sheet(isPresented: $showInfo) { infoSheet }
-        .sheet(isPresented: $showSubSettings) {
-            SubtitleStyleSheet(size: $subSize, color: $subColor) {
-                model.applySubtitleStyle(size: Float(subSize), color: subColor)
-            }
-            .presentationDetents([.height(340)])
-            .presentationDragIndicator(.visible)
-        }
-        .onAppear {
-            model.applySubtitleStyle(size: Float(subSize), color: subColor)
-            model.start(episode); pokeControls()
-        }
-        .onDisappear { model.stop() }
-    }
-
-    // The screen is split into small properties because the compiler gives
-    // up type-checking it as one expression.
-
-    /// Transparent layer above VLC's view (which swallows touches), below
-    /// the controls. Double-tap sides = ±10s.
-    private var tapLayer: some View {
-        HStack(spacing: 0) {
-            Color.clear.contentShape(Rectangle())
-                .onTapGesture(count: 2) { if !locked { model.jump(-10); pokeControls() } }
-                .onTapGesture { toggleControls() }
-            Color.clear.contentShape(Rectangle())
-                .onTapGesture(count: 2) { if !locked { model.jump(10); pokeControls() } }
-                .onTapGesture { toggleControls() }
-        }
-        .ignoresSafeArea()
-    }
-
-    @ViewBuilder private var statusOverlay: some View {
-        if model.loading {
-            VStack(spacing: 10) {
-                ProgressView().tint(.white).scaleEffect(1.4)
-                Text(model.status).font(.footnote).foregroundStyle(.white.opacity(0.7))
-            }
-        }
-        if let error = model.error {
-            VStack(spacing: 12) {
-                Text("เล่นไม่ได้ Playback failed").font(.headline)
-                Text(error).font(.footnote).opacity(0.7)
-                Button("ลองอีกครั้ง Retry") { model.start(episode) }
-                    .padding(.horizontal, 18).padding(.vertical, 10)
-                    .background(glass, in: Capsule())
-                    .overlay(Capsule().stroke(hairline, lineWidth: 1))
-            }
-            .foregroundStyle(.white)
-            .padding()
-        }
-    }
-
-    private var unlockOverlay: some View {
-        VStack {
-            HStack {
-                Spacer()
-                Button { locked = false; pokeControls() } label: {
-                    Image(systemName: "lock.fill")
-                        .font(.headline)
-                        .frame(width: 52, height: 52)
-                        .glassCircle()
-                }
-                .foregroundStyle(.white)
-            }
-            Spacer()
-        }
-        .padding(24)
-    }
-
-    private var controls: some View {
-        VStack {
-            topBar
-            Spacer()
-            transport
-            Spacer()
-            optionsBar
-            skipBar
-            scrubberBar
-        }
-        .transition(.opacity.combined(with: .scale(scale: 0.98)))
-    }
-
-    /// Apple TV style: X + pill left, volume right.
-    private var topBar: some View {
-        HStack(alignment: .top) {
-            HStack(spacing: 12) {
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark")
-                        .font(.headline)
-                        .frame(width: 52, height: 52)
-                        .glassCircle()
-                }
-                HStack(spacing: 26) {
-                    Button { model.startPiP() } label: {
-                        Image(systemName: "pip.enter").font(.title3)
-                    }
-                    AirPlayButton().frame(width: 26, height: 26)
-                    ShareLink(item: "One Pace \(episode.title)") {
-                        Image(systemName: "square.and.arrow.up")
-                            .font(.title3)
-                    }
-                }
-                .padding(.horizontal, 22)
-                .frame(height: 52)
-                .glassCapsule()
-            }
-
-            Spacer()
-
-            HStack(spacing: 12) {
-                VolumeSlider().frame(width: 150, height: 24)
-                Image(systemName: "speaker.wave.2.fill")
-            }
-            .padding(.horizontal, 22)
-            .frame(height: 52)
-            .glassCapsule()
-        }
-        .foregroundStyle(.white)
-        .padding(.horizontal, 24)
-        .padding(.top, 8)
-    }
-
-    private var transport: some View {
-        HStack(spacing: 40) {
-            transportButton("gobackward.10", size: 32, diameter: 64) {
-                model.jump(-10); pokeControls()
-            }
-            transportButton(model.playing ? "pause.fill" : "play.fill",
-                            size: 38, diameter: 84) {
-                model.togglePlay(); pokeControls()
-            }
-            transportButton("goforward.10", size: 32, diameter: 64) {
-                model.jump(10); pokeControls()
-            }
-        }
-        .foregroundStyle(.white)
-    }
-
-    private var optionsBar: some View {
-        HStack(alignment: .bottom) {
-            HStack(spacing: 10) {
-                Button { showInfo = true } label: {
-                    Text("Info").font(.subheadline.weight(.medium))
-                        .padding(.horizontal, 20).frame(height: 44)
-                        .glassCapsule()
-                }
-                Button { dismiss() } label: {
-                    Text(tr("กลับ", "Back", lang))
-                        .font(.subheadline.weight(.medium))
-                        .padding(.horizontal, 20).frame(height: 44)
-                        .glassCapsule()
-                }
-            }
-            Spacer()
-            // speed / audio / CC pill
-            HStack(spacing: 26) {
-                speedMenu
-                audioMenu
-                subtitleMenu
-            }
-            .padding(.horizontal, 22)
-            .frame(height: 52)
-            .glassCapsule()
-        }
-        .foregroundStyle(.white)
-        .padding(.horizontal, 24)
-        .padding(.bottom, 14)
-    }
-
-    private var speedMenu: some View {
-        Menu {
-            ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0], id: \.self) { rate in
-                Button("\(rate, specifier: "%g")×") { model.setRate(Float(rate)) }
-            }
-            Divider()
-            Menu(tr("ตั้งเวลาปิด", "Sleep timer", lang)) {
-                Button(tr("ปิด", "Off", lang)) { model.setSleepTimer(minutes: 0) }
-                ForEach([15, 30, 45, 60], id: \.self) { mins in
-                    Button("\(mins) \(tr("นาที", "min", lang))") {
-                        model.setSleepTimer(minutes: mins)
-                    }
-                }
-            }
-            Button(tr("ล็อกปุ่ม", "Lock controls", lang)) {
-                locked = true
-            }
-        } label: {
-            Image(systemName: "speedometer")
-                .font(.title3)
-        }
-    }
-
-    private var audioMenu: some View {
-        Menu {
-            ForEach(Array(model.audioTrackNames.enumerated()),
-                    id: \.offset) { index, name in
-                Button(name) { model.selectAudioTrack(index) }
-            }
-        } label: {
-            Image(systemName: "waveform").font(.title3)
-        }
-    }
-
-    private var subtitleMenu: some View {
-        Menu {
-            Button("ซับไทย Thai") { model.setSubtitleMode("thai") }
-            Button("English subs") { model.setSubtitleMode("english") }
-            Button("ไทย + English") { model.setSubtitleMode("both") }
-            Button("ปิดซับ Off") { model.setSubtitleMode("off") }
-            Divider()
-            Button("ขนาดและสีซับ Subtitle style…") { showSubSettings = true }
-        } label: {
-            Image(systemName: "captions.bubble").font(.title3)
-        }
-    }
-
-    private var skipBar: some View {
-        HStack {
-            Spacer()
-            skipButton
-        }
-        .padding(.horizontal, 20)
-        .padding(.bottom, 14)
-        .animation(.spring(response: 0.35, dampingFraction: 0.85),
-                   value: model.position > 0.92)
-    }
-
-    @ViewBuilder private var skipButton: some View {
-        if let outro = model.outroStart, model.elapsed >= outro, hasNext {
-            outlinedButton(tr("ข้ามตอนจบ", "Skip Credits", lang)) { goToNext() }
-        } else if model.position > 0.92 && hasNext {
-            nextEpisodeButton
-        } else if !introSkipped && model.elapsed >= model.introStart
-                    && model.elapsed < model.introEnd {
-            outlinedButton(tr("ข้ามอินโทร", "Skip Intro", lang)) {
-                introSkipped = true
-                model.skipIntro()
-                pokeControls()
-            }
-        }
-    }
-
-    private var nextEpisodeButton: some View {
-        Button { goToNext() } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(tr("ตอนต่อไป", "Next episode", lang))
-                    .font(.caption).opacity(0.75)
-                Text(queue[min(idx + 1, queue.count - 1)].title)
-                    .font(.subheadline.bold())
-            }
-            .foregroundStyle(.black)
-            .padding(.horizontal, 18).padding(.vertical, 12)
-            .background(.white, in: RoundedRectangle(cornerRadius: 12))
-        }
-        .buttonStyle(PressScaleStyle())
-    }
-
-    private func outlinedButton(_ title: String,
-                                action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.subheadline.bold())
-                .foregroundStyle(.white)
-                .padding(.horizontal, 18).padding(.vertical, 12)
-                .background(Color.black.opacity(0.55),
-                            in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8)
-                    .stroke(Color.white.opacity(0.85), lineWidth: 1.5))
-        }
-        .buttonStyle(PressScaleStyle())
-    }
-
-    private func goToNext() {
-        idx += 1
-        introSkipped = false
-        model.playNext(episode)
-        pokeControls()
-    }
-
-    private var scrubberBar: some View {
-        HStack(spacing: 12) {
-            Text(model.timeText)
-                .font(.caption.monospacedDigit())
-                .frame(width: 52, alignment: .trailing)
-            scrubTrack
-            Button { showRemaining.toggle() } label: {
-                Text(showRemaining ? model.remainingText : model.durationText)
-                    .font(.caption.monospacedDigit())
-                    .frame(width: 52, alignment: .leading)
-            }
-        }
-        .foregroundStyle(.white)
-        .shadow(color: .black.opacity(0.6), radius: 4)
-        .padding(.horizontal, 24)
-        .padding(.bottom, 24)
-    }
-
-    private var infoSheet: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(episode.title).font(.title2.bold())
-            Text("\(episode.arc) · \(tr("ตอนที่", "Episode", lang)) \(episode.number)")
-                .foregroundStyle(.secondary)
-            Text(tr("เสียงญี่ปุ่น · ซับไทย (แปลอัตโนมัติ) / English",
-                    "Japanese audio · Thai subs (auto-translated) / English", lang))
-                .foregroundStyle(.secondary)
-            Spacer()
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(28)
-        .presentationDetents([.height(240)])
-        .materialSheetBackground()
-    }
-
-    private func transportButton(_ icon: String, size: CGFloat, diameter: CGFloat,
-                                 action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: size))
-                .frame(width: diameter, height: diameter)
-                .glassCircle()
-        }
-        .buttonStyle(PressScaleStyle())
-    }
-
-    private var scrubTrack: some View {
         GeometryReader { geo in
-            let width = geo.size.width
-            let fraction = scrubbing ? scrubPosition : model.position
-            ZStack(alignment: .leading) {
-                Capsule().fill(Color.white.opacity(0.25))
-                    .frame(height: scrubbing ? 8 : 4)
-                Capsule().fill(Color.white)
-                    .frame(width: max(0, width * fraction),
-                           height: scrubbing ? 8 : 4)
-                ForEach(Array(model.chapters.enumerated()), id: \.offset) { _, ch in
-                    if model.durationSeconds > 0, ch.start > 0 {
-                        Rectangle().fill(Color.white.opacity(0.85))
-                            .frame(width: 2, height: 8)
-                            .offset(x: width * CGFloat(ch.start)
-                                    / CGFloat(model.durationSeconds) - 1)
-                    }
+            let wide = geo.size.width > geo.size.height
+            ZStack {
+                VideoSurface(model: model).ignoresSafeArea()
+                gestures.ignoresSafeArea()
+                if controls || model.failure != nil {
+                    Color.black.opacity(0.4).ignoresSafeArea().allowsHitTesting(false)
                 }
+                center
+                VStack(spacing: 0) {
+                    if controls || model.failure != nil { topBar(wide: wide) }
+                    Spacer(minLength: 0)
+                    if model.failure == nil { bottom(wide: wide) }
+                }
+                .padding(.horizontal, wide ? 12 : 16)
+                .padding(.vertical, 8)
             }
-            .frame(height: 28)
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { value in
-                        scrubbing = true
-                        scrubPosition = min(1, max(0, value.location.x / width))
-                        pokeControls()
-                    }
-                    .onEnded { _ in
-                        model.seek(to: scrubPosition)
-                        scrubbing = false
-                        pokeControls()
-                    }
-            )
-            .animation(.spring(response: 0.3, dampingFraction: 0.8), value: scrubbing)
         }
-        .frame(height: 28)
+        .background(Color.black.ignoresSafeArea())
+        .foregroundStyle(.white)
+        .environment(\.colorScheme, .dark)
+        .statusBarHidden(!controls)
+        .persistentSystemOverlays(controls ? .automatic : .hidden)
+        .sheet(isPresented: $showStyle, onDismiss: showControls) { styleSheet }
+        .onAppear {
+            AppDelegate.use(.allButUpsideDown)
+            model.play(episode)
+            showControls()
+        }
+        .onDisappear {
+            hideTask?.cancel()
+            model.close()
+            UIApplication.shared.isIdleTimerDisabled = false
+            AppDelegate.use(AppDelegate.browsing)
+        }
+        .onChange(of: model.playing) { _ in showControls() }
+        .onChange(of: model.ended) { ended in
+            if ended { if next != nil { playNext() } else { dismiss() } }
+        }
+        .onChange(of: subtitleSize) { _ in model.applySubtitleStyle() }
+        .onChange(of: subtitleColor) { _ in model.applySubtitleStyle() }
     }
 
-    private func toggleControls() {
-        withAnimation(.easeInOut(duration: 0.25)) { showControls.toggle() }
-        if showControls { pokeControls() }
+    // MARK: Gestures
+
+    private var gestures: some View {
+        HStack(spacing: 0) {
+            tapArea(-10)
+            tapArea(10)
+        }
+        .simultaneousGesture(MagnificationGesture().onEnded { scale in
+            withAnimation { model.zoomed = scale > 1 }
+        })
     }
 
-    private func pokeControls() {
+    private func tapArea(_ seconds: Double) -> some View {
+        Color.clear.contentShape(Rectangle())
+            .onTapGesture(count: 2) { model.skip(seconds) }
+            .onTapGesture {
+                if controls {
+                    hideTask?.cancel()
+                    withAnimation(.easeOut(duration: 0.2)) { controls = false }
+                } else { showControls() }
+            }
+            .accessibilityHidden(true)
+    }
+
+    private func showControls() {
+        withAnimation(.easeOut(duration: 0.2)) { controls = true }
         hideTask?.cancel()
         hideTask = Task {
             try? await Task.sleep(nanoseconds: 4_000_000_000)
-            if !Task.isCancelled && model.playing && !scrubbing {
-                withAnimation(.easeInOut(duration: 0.4)) { showControls = false }
-            }
+            guard !Task.isCancelled, model.playing, model.started, scrub == nil, !showStyle else { return }
+            withAnimation(.easeOut(duration: 0.3)) { controls = false }
         }
     }
-}
 
-struct SubtitleStyleSheet: View {
-    @Binding var size: Double
-    @Binding var color: String
-    var onChange: () -> Void
-
-    private let colors: [(String, Color)] = [
-        ("white", .white), ("yellow", .yellow), ("cyan", .cyan),
-        ("green", .green), ("pink", .pink)
-    ]
-    private var previewColor: Color {
-        colors.first { $0.0 == color }?.1 ?? .white
+    private func playNext() {
+        guard next != nil else { return }
+        index += 1
+        model.play(episode)
+        showControls()
     }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 24) {
-            Text("ซับไตเติล Subtitles")
-                .font(.title3.bold())
+    // MARK: Top
 
-            ZStack {
-                RoundedRectangle(cornerRadius: 16).fill(Color.black)
-                Text("ข้าจะเป็นราชาโจรสลัด!")
-                    .font(.system(size: 22 * size, weight: .semibold))
-                    .foregroundStyle(previewColor)
-                    .shadow(color: .black, radius: 2, y: 1)
+    private func topBar(wide: Bool) -> some View {
+        HStack(spacing: 12) {
+            circle("xmark", tr("ปิด", "Close", lang)) { dismiss() }
+                .accessibilityIdentifier("close")
+            HStack(spacing: 0) {
+                icon("pip.enter", tr("ภาพซ้อนภาพ", "Picture in Picture", lang)) { model.startPiP() }
+                AirPlayButton().frame(width: 44, height: 44)
+                    .accessibilityLabel(Text("AirPlay"))
             }
-            .frame(height: 84)
-
-            VStack(alignment: .leading, spacing: 10) {
-                Text("ขนาด Size").font(.subheadline).foregroundStyle(.secondary)
-                Picker("Size", selection: $size) {
-                    Text("เล็ก").tag(0.75)
-                    Text("ปกติ").tag(1.0)
-                    Text("ใหญ่").tag(1.3)
-                    Text("ใหญ่มาก").tag(1.6)
+            .glass(in: Capsule())
+            Spacer(minLength: 0)
+            if UIDevice.current.userInterfaceIdiom == .phone {
+                circle(wide ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                       wide ? tr("แนวตั้ง", "Portrait", lang) : tr("เต็มจอ", "Full Screen", lang)) {
+                    AppDelegate.use(wide ? .portrait : .landscape)
+                    showControls()
                 }
-                .pickerStyle(.segmented)
+                .accessibilityIdentifier("rotate")
             }
+        }
+        .transition(.opacity)
+    }
 
-            VStack(alignment: .leading, spacing: 10) {
-                Text("สี Colour").font(.subheadline).foregroundStyle(.secondary)
-                HStack(spacing: 16) {
-                    ForEach(colors, id: \.0) { name, swatch in
-                        Button {
-                            color = name
-                        } label: {
-                            Circle()
-                                .fill(swatch)
-                                .frame(width: 36, height: 36)
-                                .overlay(Circle().stroke(
-                                    color == name ? Color.accentColor : Color.white.opacity(0.25),
-                                    lineWidth: color == name ? 3 : 1))
+    // MARK: Centre
+
+    @ViewBuilder private var center: some View {
+        if let failure = model.failure {
+            VStack(spacing: 14) {
+                Image(systemName: failure == .missing ? "film" : "wifi.exclamationmark").font(.largeTitle)
+                Text(failure == .missing
+                     ? tr("ตอนนี้ยังเล่นไม่ได้", "This episode isn't available right now", lang)
+                     : tr("เล่นวิดีโอไม่ได้", "Can't Play Video", lang)).font(.headline)
+                Text(tr("ตรวจอินเทอร์เน็ตแล้วลองใหม่อีกครั้ง", "Check your connection and try again.", lang))
+                    .font(.subheadline).foregroundStyle(.white.opacity(0.7))
+                Button(tr("ลองอีกครั้ง", "Try Again", lang)) { model.retry() }
+                    .font(.headline).padding(.horizontal, 24).frame(minHeight: 44).glass(in: Capsule())
+            }
+            .multilineTextAlignment(.center)
+            .padding(24)
+        } else if !model.started {
+            VStack(spacing: 14) {
+                ProgressView().controlSize(.large).tint(.white)
+                if model.slow {
+                    Text(tr("อินเทอร์เน็ตช้า รออีกสักครู่นะ", "Slow connection. Hang on…", lang))
+                        .font(.subheadline)
+                }
+            }
+            .accessibilityIdentifier("loading")
+        } else if controls {
+            HStack(spacing: 36) {
+                transport("gobackward.10", 26, 56, tr("ย้อน 10 วินาที", "Back 10 Seconds", lang)) { model.skip(-10) }
+                Group {
+                    if model.buffering && !model.playing {
+                        ProgressView().controlSize(.large).tint(.white).frame(width: 76, height: 76)
+                    } else {
+                        transport(model.playing ? "pause.fill" : "play.fill", 38, 76,
+                                  model.playing ? tr("หยุดชั่วคราว", "Pause", lang) : tr("เล่น", "Play", lang)) {
+                            model.togglePlay()
                         }
-                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("play-pause")
                     }
                 }
+                transport("goforward.10", 26, 56, tr("ข้าม 10 วินาที", "Forward 10 Seconds", lang)) { model.skip(10) }
             }
-            Spacer()
-        }
-        .padding(24)
-        .onChange(of: size) { _ in onChange() }
-        .onChange(of: color) { _ in onChange() }
-    }
-}
-
-struct PressScaleStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.92 : 1)
-            .animation(.spring(response: 0.25, dampingFraction: 0.7),
-                       value: configuration.isPressed)
-    }
-}
-
-/// iOS 26/27 Liquid Glass where available, frosted material fallback.
-struct GlassCapsule: ViewModifier {
-    func body(content: Content) -> some View {
-                    content
-        .background(.ultraThinMaterial, in: Capsule())
-        .overlay(Capsule().stroke(Color.white.opacity(0.14), lineWidth: 1))
-    }
-}
-
-struct GlassCircle: ViewModifier {
-    func body(content: Content) -> some View {
-                    content
-        .background(.ultraThinMaterial, in: Circle())
-        .overlay(Circle().stroke(Color.white.opacity(0.14), lineWidth: 1))
-    }
-}
-
-extension View {
-    func glassCapsule() -> some View { modifier(GlassCapsule()) }
-    func glassCircle() -> some View { modifier(GlassCircle()) }
-
-    /// presentationBackground needs iOS 16.4; the app supports 16.0.
-    @ViewBuilder func materialSheetBackground() -> some View {
-        if #available(iOS 16.4, *) {
-            presentationBackground(.ultraThinMaterial)
-        } else {
-            self
+            .transition(.opacity)
+        } else if model.buffering {
+            ProgressView().controlSize(.large).tint(.white).allowsHitTesting(false)
         }
     }
-}
 
-/// System volume slider, Apple TV style.
-struct VolumeSlider: UIViewRepresentable {
-    func makeUIView(context: Context) -> MPVolumeView {
-        let view = MPVolumeView()
-        view.showsRouteButton = false
-        view.tintColor = .white
-        return view
+    // MARK: Bottom
+
+    private func bottom(wide: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Spacer()
+                if let intro = model.intro, model.started, intro.contains(model.elapsed) {
+                    pill(tr("ข้ามเพลงเปิด", "Skip Intro", lang), "forward.end.fill") { model.seek(to: intro.upperBound) }
+                } else if next != nil, model.started, model.remaining < 30 {
+                    pill(tr("ตอนต่อไป", "Next Episode", lang), "forward.end.fill", playNext)
+                }
+            }
+            if controls {
+                HStack(alignment: .bottom, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(episode.arcName(lang)) · \(episode.label(lang))")
+                            .font(.footnote).foregroundStyle(.white.opacity(0.7))
+                        Text(episode.title(lang)).font(.headline)
+                    }
+                    .lineLimit(1)
+                    Spacer(minLength: 0)
+                    HStack(spacing: 0) {
+                        tracksMenu
+                        moreMenu
+                    }
+                    .glass(in: Capsule())
+                    .fixedSize()
+                }
+                scrubber
+            }
+        }
+        .padding(.bottom, wide ? 4 : 12)
     }
-    func updateUIView(_ uiView: MPVolumeView, context: Context) {}
+
+    private var tracksMenu: some View {
+        Menu {
+            Section(tr("ซับไตเติล", "Subtitles", lang)) {
+                if model.isThaiAvailable { subtitleChoice(.thai, "ไทย") }
+                subtitleChoice(.english, tr("อังกฤษ", "English", lang))
+                subtitleChoice(.off, tr("ปิด", "Off", lang))
+            }
+            Section(tr("เสียง", "Audio", lang)) {
+                ForEach(Array(model.audioNames.enumerated()), id: \.offset) { i, name in
+                    choice(name, model.audioIndex == i) { model.selectAudio(i) }
+                }
+            }
+        } label: { menuIcon("captions.bubble") }
+            .accessibilityLabel(Text(tr("เสียงและซับไตเติล", "Audio and Subtitles", lang)))
+            .accessibilityIdentifier("tracks")
+    }
+
+    private var moreMenu: some View {
+        Menu {
+            Menu {
+                ForEach([0.75, 1, 1.25, 1.5, 2] as [Float], id: \.self) { rate in
+                    choice("\(rate.formatted())×", model.rate == rate) { model.setRate(rate) }
+                }
+            } label: { Label(tr("ความเร็ว", "Playback Speed", lang), systemImage: "speedometer") }
+            Menu {
+                choice(tr("ปิด", "Off", lang), model.sleepMinutes == 0) { model.setSleep(minutes: 0) }
+                ForEach([15, 30, 45, 60], id: \.self) { minutes in
+                    choice("\(minutes) \(tr("นาที", "Minutes", lang))", model.sleepMinutes == minutes) {
+                        model.setSleep(minutes: minutes)
+                    }
+                }
+            } label: { Label(tr("ตั้งเวลาหยุด", "Sleep Timer", lang), systemImage: "moon.zzz") }
+            Button { showStyle = true } label: {
+                Label(tr("รูปแบบซับไตเติล", "Subtitle Style", lang), systemImage: "textformat.size")
+            }
+            if next != nil {
+                Button(action: playNext) {
+                    Label(tr("ตอนต่อไป", "Next Episode", lang), systemImage: "forward.end")
+                }
+            }
+        } label: { menuIcon("ellipsis") }
+            .accessibilityLabel(Text(tr("เพิ่มเติม", "More", lang)))
+            .accessibilityIdentifier("more")
+    }
+
+    private var scrubber: some View {
+        let shown = scrub ?? model.elapsed
+        return VStack(spacing: 6) {
+            GeometryReader { geo in
+                Capsule().fill(.white.opacity(0.3))
+                    .overlay(alignment: .leading) {
+                        Rectangle().fill(.white)
+                            .frame(width: model.duration > 0 ? geo.size.width * min(1, shown / model.duration) : 0)
+                    }
+                    .clipShape(Capsule())
+                    .frame(height: scrub == nil ? 7 : 13)
+                    .frame(maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 2)
+                        .onChanged { drag in
+                            guard model.started else { return }
+                            // Moves by the distance dragged, like the system player.
+                            let start = scrubStart ?? model.elapsed
+                            scrubStart = start
+                            scrub = min(max(0, start + drag.translation.width / geo.size.width * model.duration),
+                                        model.duration)
+                        }
+                        .onEnded { _ in
+                            if let scrub { model.seek(to: scrub) }
+                            scrub = nil
+                            scrubStart = nil
+                            showControls()
+                        })
+            }
+            .frame(height: 28)
+            HStack {
+                Text(Self.clock(shown))
+                Spacer()
+                Text("-" + Self.clock(max(0, model.duration - shown)))
+            }
+            .font(.caption.weight(.medium).monospacedDigit())
+            .foregroundStyle(.white.opacity(0.8))
+        }
+        .animation(.spring(response: 0.3), value: scrub == nil)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(tr("ตำแหน่งวิดีโอ", "Playback Position", lang)))
+        .accessibilityValue(Text(Self.clock(shown)))
+        .accessibilityIdentifier("position")
+        .accessibilityAdjustableAction { model.skip($0 == .increment ? 10 : -10) }
+    }
+
+    static func clock(_ seconds: Double) -> String {
+        let s = Int(seconds)
+        return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
+                         : String(format: "%d:%02d", s / 60, s % 60)
+    }
+
+    private var styleSheet: some View {
+        NavigationStack {
+            Form { SubtitleSettings() }
+                .navigationTitle(tr("รูปแบบซับไตเติล", "Subtitle Style", lang))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(tr("เสร็จ", "Done", lang)) { showStyle = false }
+                    }
+                }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    // MARK: Pieces
+
+    private func subtitleChoice(_ mode: PlayerModel.SubtitleMode, _ name: String) -> some View {
+        choice(name, model.subtitles == mode) { model.setSubtitles(mode) }
+    }
+
+    private func choice(_ name: String, _ selected: Bool, _ action: @escaping () -> Void) -> some View {
+        Button { action(); showControls() } label: {
+            if selected { Label(name, systemImage: "checkmark") } else { Text(name) }
+        }
+    }
+
+    private func menuIcon(_ name: String) -> some View {
+        Image(systemName: name).font(.system(size: 18, weight: .medium))
+            .frame(width: 48, height: 44).contentShape(Rectangle())
+    }
+
+    private func icon(_ name: String, _ label: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: name).font(.system(size: 18, weight: .medium))
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(label))
+    }
+
+    private func circle(_ name: String, _ label: String, _ action: @escaping () -> Void) -> some View {
+        icon(name, label, action).glass(in: Circle())
+    }
+
+    private func transport(_ name: String, _ size: CGFloat, _ box: CGFloat, _ label: String,
+                           _ action: @escaping () -> Void) -> some View {
+        Button { action(); showControls() } label: {
+            Image(systemName: name).font(.system(size: size, weight: .semibold))
+                .frame(width: box, height: box).contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .glass(in: Circle())
+        .accessibilityLabel(Text(label))
+    }
+
+    private func pill(_ title: String, _ symbol: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol).font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 18).frame(minHeight: 44)
+        }
+        .buttonStyle(.plain)
+        .glass(in: Capsule())
+    }
 }
 
-/// Native AirPlay route picker, Apple-style.
 struct AirPlayButton: UIViewRepresentable {
     func makeUIView(context: Context) -> AVRoutePickerView {
         let view = AVRoutePickerView()
         view.tintColor = .white
-        view.activeTintColor = .white
+        view.activeTintColor = .systemBlue
         view.prioritizesVideoDevices = true
         return view
     }
     func updateUIView(_ uiView: AVRoutePickerView, context: Context) {}
 }
 
-struct VLCVideoView: UIViewRepresentable {
+struct VideoSurface: UIViewRepresentable {
     let model: PlayerModel
     func makeUIView(context: Context) -> UIView {
         let view = UIView()
         view.backgroundColor = .black
-        model.attachDrawable(to: view)
+        model.attach(to: view)
         return view
     }
     func updateUIView(_ uiView: UIView, context: Context) {}
-}
-
-@MainActor
-final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
-    let player = VLCMediaPlayer()
-    private let drawable = PiPDrawable()
-    @Published var loading = true
-    @Published var playing = false
-    @Published var rate: Float = 1
-    @Published var timeText = "0:00"
-    @Published var durationText = "--:--"
-    @Published var remainingText = "-:--"
-    @Published var position: Double = 0
-    @Published var error: String?
-    @Published var ended = false
-    @Published var elapsed: Int = 0
-    @Published var introStart: Int = 0
-    @Published var introEnd: Int = 0
-    @Published var chapters: [(start: Int, duration: Int, name: String)] = []
-    @Published var durationSeconds: Int = 0
-    private var sleepTimer: Timer?
-    @Published var status = "กำลังโหลด Loading…"
-    private var started = false
-
-    override init() {
-        super.init()
-        player.delegate = self
-        drawable.player = player
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
-        try? AVAudioSession.sharedInstance().setActive(true)
-    }
-
-    func attachDrawable(to view: UIView) {
-        drawable.container = view
-        player.drawable = drawable
-    }
-
-    private var subColorValue: Int = 16777215
-
-    func applySubtitleStyle(size: Float, color: String) {
-        player.currentSubTitleFontScale = size
-        subColorValue = [
-            "white": 16777215, "yellow": 16776960, "cyan": 65535,
-            "green": 65280, "pink": 16711935
-        ][color] ?? 16777215
-        // The colour is baked into the ASS style, so a change during
-        // playback needs the recoloured file attached again.
-        if let thaiSubs, subColorValue != attachedColor {
-            _ = player.addPlaybackSlave(colouredSubs(thaiSubs), type: .subtitle, enforce: true)
-        }
-    }
-
-    private var thaiSubs: URL?
-    private var attachedColor: Int?
-
-    /// Copy of the bundled ASS with the chosen colour as its primary
-    /// colour. ASS carries its own styling and ignores freetype-color.
-    private func colouredSubs(_ bundled: URL) -> URL {
-        attachedColor = subColorValue
-        guard let text = try? String(contentsOf: bundled, encoding: .utf8) else { return bundled }
-        // ASS colours are &HAABBGGRR.
-        let r = (subColorValue >> 16) & 0xFF, g = (subColorValue >> 8) & 0xFF, b = subColorValue & 0xFF
-        let ass = String(format: "&H00%02X%02X%02X", b, g, r)
-        let base = bundled.deletingPathExtension().lastPathComponent
-        let out = FileManager.default.temporaryDirectory
-            .appendingPathComponent("\(base)-\(subColorValue).ass")
-        do {
-            try text.replacingOccurrences(of: "Style: Thai,Helvetica,54,&H00FFFFFF",
-                                          with: "Style: Thai,Helvetica,54,\(ass)")
-                .write(to: out, atomically: true, encoding: .utf8)
-            return out
-        } catch { return bundled }
-    }
-
-    func startPiP() {
-        drawable.pipController?.startPictureInPicture()
-    }
-
-    func start(_ ep: Episode) {
-        guard !started else { return }
-        started = true
-        loading = true
-        error = nil
-        startTask?.cancel()
-        startTask = Task {
-            do {
-                status = "กำลังหาไฟล์ Resolving stream…"
-                let stream = Downloads.isDownloaded(ep)
-                    ? Downloads.localURL(ep)
-                    : try await Catalog.resolveStream(ep)
-                // The player may have been closed while resolving.
-                guard !Task.isCancelled else { return }
-                status = "เชื่อมต่อ \(stream.host ?? "")\(stream.path)"
-                guard let media = VLCMedia(url: stream) else { throw URLError(.badURL) }
-                media.addOptions([
-                    "network-caching": 1500,
-                    "http-reconnect": true,
-                    "http-user-agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15",
-                    "freetype-color": subColorValue,
-                    "freetype-background-opacity": 0,
-                ])
-                player.media = media
-                player.play()
-                self.beginSetup(ep)
-            } catch {
-                guard !Task.isCancelled else { return }
-                self.started = false  // lets Retry run
-                self.error = error.localizedDescription
-                self.loading = false
-            }
-        }
-    }
-
-    private var startTask: Task<Void, Never>?
-    private var setupTask: Task<Void, Never>?
-
-    /// Apply audio, subs and resume once this media is really playing and
-    /// has tracks, however long a slow connection takes to get there.
-    private func beginSetup(_ ep: Episode) {
-        setupTask?.cancel()
-        setupTask = Task { [weak self] in
-            while !Task.isCancelled {
-                // Wait first: right after a switch the player can still
-                // report the previous episode's tracks.
-                try? await Task.sleep(nanoseconds: 500_000_000)
-                guard let self, !Task.isCancelled else { return }
-                guard self.player.state == .playing,
-                      !self.player.audioTracks.isEmpty else { continue }
-                self.selectJapaneseAudio()
-                self.attachThaiSubs(ep)
-                self.detectIntro()
-                let resume = Library.fraction(ep)
-                if resume > 0.02 && resume < 0.9 { self.player.position = resume }
-                return
-            }
-        }
-    }
-
-    var audioTrackNames: [String] { player.audioTracks.map { $0.trackName } }
-
-    func selectAudioTrack(_ index: Int) {
-        let tracks = player.audioTracks
-        guard tracks.indices.contains(index) else { return }
-        tracks[index].isSelectedExclusively = true
-    }
-
-    private func selectJapaneseAudio() {
-        // Canonical MKV: Japanese audio track first
-        player.audioTracks.first?.isSelectedExclusively = true
-    }
-
-    private func attachThaiSubs(_ ep: Episode) {
-        let name = ep.id.replacingOccurrences(of: "|", with: "-")
-        if let bundled = Bundle.main.url(forResource: name, withExtension: "ass") {
-            thaiSubs = bundled
-            let url = colouredSubs(bundled)
-            _ = player.addPlaybackSlave(url, type: .subtitle, enforce: true)
-        } else {
-            thaiSubs = nil
-            // No Thai yet for this arc: default to English, never a
-            // random embedded track (e.g. Spanish).
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
-                self?.setSubtitleMode("english")
-            }
-        }
-    }
-
-    func seek(to fraction: Double) {
-        position = fraction
-        player.position = fraction
-    }
-
-    func setSubtitleMode(_ mode: String) {
-        if mode == "off" {
-            player.deselectAllTextTracks()
-            return
-        }
-        let tracks = player.textTracks
-        func isThai(_ t: VLCMediaPlayer.Track) -> Bool {
-            t.trackName.lowercased().contains("thai") || (t.language ?? "") == "tha"
-        }
-        func isEnglish(_ t: VLCMediaPlayer.Track) -> Bool {
-            t.trackName.lowercased().contains("english") || (t.language ?? "") == "eng"
-        }
-        let thai = tracks.last(where: isThai) ?? tracks.last
-        let english = tracks.first(where: isEnglish) ?? tracks.first
-        switch mode {
-        case "english":
-            english?.isSelectedExclusively = true
-        case "both":
-            var selected: [VLCMediaPlayer.Track] = []
-            if let thai { selected.append(thai) }
-            if let english, english !== thai { selected.append(english) }
-            player.selectTextTracks(selected)
-        default:
-            thai?.isSelectedExclusively = true
-        }
-    }
-
-    /// Smart intro detection from MKV chapters: opening chapter by
-    /// name, else a 60-120s chapter starting in the first 3 minutes.
-    func detectIntro() {
-        let chapters = player.chapterDescriptions(ofTitle: 0)
-        self.chapters = chapters.map { ch in
-            (start: Int(ch.timeOffset.intValue) / 1000,
-             duration: Int(ch.durationTime.intValue) / 1000,
-             name: ch.name ?? "")
-        }
-        for ch in chapters {
-            let name = (ch.name ?? "").lowercased()
-            let start = Int(ch.timeOffset.intValue) / 1000
-            let dur = Int(ch.durationTime.intValue) / 1000
-            let named = name.contains("opening") || name == "op"
-                || name.contains("intro") || name.contains("theme")
-            let shaped = start < 180 && dur >= 60 && dur <= 130
-            if named || shaped {
-                introStart = start
-                introEnd = start + dur
-                return
-            }
-        }
-    }
-
-    func setSleepTimer(minutes: Int) {
-        sleepTimer?.invalidate()
-        guard minutes > 0 else { return }
-        sleepTimer = Timer.scheduledTimer(withTimeInterval: Double(minutes * 60),
-                                          repeats: false) { [weak self] _ in
-            Task { @MainActor in
-                self?.player.pause()
-                self?.playing = false
-            }
-        }
-    }
-
-    var outroStart: Int? {
-        for ch in chapters {
-            let name = ch.name.lowercased()
-            if name.contains("ending") || name == "ed" || name.contains("outro")
-                || name.contains("credits") {
-                return ch.start
-            }
-        }
-        return nil
-    }
-
-    func skipIntro() {
-        player.time = VLCTime(int: Int32(introEnd * 1000))
-    }
-
-    func playNext(_ ep: Episode) {
-        setupTask?.cancel()
-        thaiSubs = nil
-        introStart = 0
-        introEnd = 0
-        chapters = []
-        player.stop()
-        started = false
-        loading = true
-        error = nil
-        ended = false
-        position = 0
-        start(ep)
-    }
-
-    func togglePlay() { player.isPlaying ? player.pause() : player.play() }
-    func jump(_ seconds: Int32) {
-        if seconds >= 0 { player.jumpForward(Double(seconds)) }
-        else { player.jumpBackward(Double(-seconds)) }
-    }
-    func setRate(_ r: Float) { rate = r; player.rate = r }
-    func stop() {
-        startTask?.cancel()
-        setupTask?.cancel()
-        sleepTimer?.invalidate()
-        player.stop()
-    }
-
-    nonisolated func mediaPlayerStateChanged(_ newState: VLCMediaPlayerState) {
-        Task { @MainActor in
-            playing = player.isPlaying
-            status = "VLC state: \(newState.rawValue)"
-            if newState == .playing { loading = false }
-            if newState == .stopped && position > 0.9 { ended = true }
-            if newState == .error {
-                error = "Stream error"
-                loading = false
-                started = false  // lets Retry run
-                setupTask?.cancel()
-            }
-            drawable.pipController?.invalidatePlaybackState()
-        }
-    }
-
-    nonisolated func mediaPlayerBufferingChanged(_ progress: Float) {
-        Task { @MainActor in
-            if progress < 1 { status = "กำลังบัฟเฟอร์ Buffering…" }
-        }
-    }
-
-    nonisolated func mediaPlayerLengthChanged(_ length: Int64) {
-        Task { @MainActor in drawable.pipController?.invalidatePlaybackState() }
-    }
-
-    nonisolated func mediaPlayerTimeChanged(_ aNotification: Notification) {
-        Task { @MainActor in
-            timeText = player.time.stringValue
-            elapsed = Int(player.time.intValue) / 1000
-            if let len = player.media?.length {
-                durationText = len.stringValue
-                durationSeconds = Int(len.intValue) / 1000
-                let remain = max(0, len.intValue - player.time.intValue)
-                remainingText = "-" + VLCTime(int: remain).stringValue
-            }
-            position = player.position
-        }
-    }
 }

@@ -1,93 +1,188 @@
 import Foundation
 
-/// Watch progress, resume, watched state, continue-watching.
-enum Library {
-    private static let progressKey = "opth-progress"
-    private static let lastKey = "opth-last"
+/// Watch progress. Keys match earlier builds, so nobody loses their place.
+@MainActor
+final class Library: ObservableObject {
+    static let shared = Library()
 
-    static var progress: [String: Double] {
-        get { UserDefaults.standard.dictionary(forKey: progressKey) as? [String: Double] ?? [:] }
-        set { UserDefaults.standard.set(newValue, forKey: progressKey) }
+    @Published private(set) var progress: [String: Double]
+    @Published private(set) var lastID: String?
+    private let defaults = UserDefaults.standard
+
+    private init() {
+        progress = defaults.dictionary(forKey: "opth-progress") as? [String: Double] ?? [:]
+        lastID = defaults.string(forKey: "opth-last")
     }
 
-    static func save(_ ep: Episode, fraction: Double) {
+    func fraction(_ ep: Episode) -> Double { progress[ep.id] ?? 0 }
+    func isWatched(_ ep: Episode) -> Bool { fraction(ep) > 0.92 }
+    func isStarted(_ ep: Episode) -> Bool { fraction(ep) > 0.01 && !isWatched(ep) }
+
+    func save(_ ep: Episode, fraction: Double) {
         guard fraction > 0.01 else { return }
-        var all = progress
-        all[ep.id] = fraction
-        progress = all
-        UserDefaults.standard.set(ep.id, forKey: lastKey)
-        UserDefaults.standard.set(ep.arc, forKey: lastKey + "-arc")
-        UserDefaults.standard.set(ep.number, forKey: lastKey + "-num")
+        progress[ep.id] = fraction
+        lastID = ep.id
+        store()
     }
 
-    static func fraction(_ ep: Episode) -> Double { progress[ep.id] ?? 0 }
-    static func isWatched(_ ep: Episode) -> Bool { fraction(ep) > 0.9 }
+    func setWatched(_ episodes: [Episode], _ watched: Bool) {
+        for ep in episodes { progress[ep.id] = watched ? 1 : nil }
+        if watched, let last = episodes.last { lastID = last.id }
+        store()
+    }
 
-    static var lastEpisodeId: String? {
-        UserDefaults.standard.string(forKey: lastKey)
+    /// What to play next: the episode in progress, else the one after it.
+    func upNext(in catalog: Catalog) -> Episode? {
+        guard let lastID, let last = catalog.episode(id: lastID) else { return nil }
+        guard isWatched(last) else { return last }
+        return catalog.queue(from: last).dropFirst().first { !isWatched($0) }
+    }
+
+    func nextEpisode(of arc: Arc) -> Episode? {
+        arc.episodes.first(where: isStarted)
+            ?? arc.episodes.first { !isWatched($0) }
+            ?? arc.episodes.first
+    }
+
+    private func store() {
+        defaults.set(progress, forKey: "opth-progress")
+        defaults.set(lastID, forKey: "opth-last")
     }
 }
 
-/// Offline downloads to Documents/<arcKey>-<ep>.mkv
+/// Offline episodes in Documents/<arcKey>-<ep>.mkv
 @MainActor
-final class Downloads: ObservableObject {
+final class Downloads: NSObject, ObservableObject, URLSessionDownloadDelegate {
     static let shared = Downloads()
-    @Published var active: [String: Double] = [:]
-    @Published var failed: Set<String> = []
 
-    static func localURL(_ ep: Episode) -> URL {
-        let docs = FileManager.default.urls(for: .documentDirectory,
-                                            in: .userDomainMask)[0]
-        return docs.appendingPathComponent(
-            ep.id.replacingOccurrences(of: "|", with: "-") + ".mkv")
+    @Published private(set) var active: [String: Double] = [:]
+    @Published private(set) var failed: Set<String> = []
+    @Published private(set) var saved: Set<String> = []
+    private var tasks: [String: URLSessionDownloadTask] = [:]
+    /// Set by the app delegate when iOS wakes the app for finished downloads.
+    var backgroundDone: (() -> Void)?
+    // Keeps downloading while the phone is locked or another app is open.
+    private lazy var session: URLSession = {
+        let config = URLSessionConfiguration.background(withIdentifier: "app.onepaceth.downloads")
+        config.sessionSendsLaunchEvents = true
+        return URLSession(configuration: config, delegate: self, delegateQueue: .main)
+    }()
+
+    private override init() {
+        super.init()
+        refresh()
+        // Pick up downloads that were running when the app was closed.
+        session.getAllTasks { [weak self] running in
+            Task { @MainActor in
+                guard let self else { return }
+                for case let task as URLSessionDownloadTask in running where task.state == .running {
+                    guard let name = task.taskDescription else { continue }
+                    self.tasks[name] = task
+                    self.active[name] = task.progress.fractionCompleted
+                }
+            }
+        }
     }
 
-    static func isDownloaded(_ ep: Episode) -> Bool {
-        let path = localURL(ep).path
-        let size = (try? FileManager.default.attributesOfItem(
-            atPath: path)[.size] as? Int) ?? 0
-        return size > 1_000_000
+    nonisolated func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
+        MainActor.assumeIsolated {
+            backgroundDone?()
+            backgroundDone = nil
+        }
+    }
+
+    nonisolated static func localURL(_ ep: Episode) -> URL { localURL(name: ep.fileName) }
+    nonisolated private static func localURL(name: String) -> URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent(name + ".mkv")
+    }
+
+    func isDownloaded(_ ep: Episode) -> Bool { saved.contains(ep.fileName) }
+
+    func size(_ ep: Episode) -> Int64 {
+        let path = Self.localURL(ep).path
+        return (try? FileManager.default.attributesOfItem(atPath: path)[.size] as? Int64) ?? 0
     }
 
     func download(_ ep: Episode) {
-        guard active[ep.id] == nil, !Self.isDownloaded(ep) else { return }
-        active[ep.id] = 0
-        failed.remove(ep.id)
+        let name = ep.fileName
+        guard active[name] == nil, !isDownloaded(ep) else { return }
+        active[name] = 0
+        failed.remove(name)
         Task {
             do {
-                let stream = try await Catalog.resolveStream(ep)
-                let (temp, response) = try await URLSession.shared.download(from: stream)
-                if let http = response as? HTTPURLResponse,
-                   http.statusCode >= 400 {
-                    throw URLError(.badServerResponse)
-                }
-                let size = (try? FileManager.default.attributesOfItem(
-                    atPath: temp.path)[.size] as? Int) ?? 0
-                guard size > 1_000_000 else { throw URLError(.zeroByteResource) }
-                // An earlier build may have left a saved error page here.
-                var target = Self.localURL(ep)
-                try? FileManager.default.removeItem(at: target)
-                try FileManager.default.moveItem(at: temp, to: target)
-                // Re-downloadable video must not fill the iCloud backup.
-                var values = URLResourceValues()
-                values.isExcludedFromBackup = true
-                try? target.setResourceValues(values)
-            } catch {
-                print("Download failed for \(ep.id): \(error)")
-                failed.insert(ep.id)
-            }
-            active[ep.id] = nil
-            objectWillChange.send()
+                let url = try await Catalog.resolveStream(ep)
+                guard active[name] != nil else { return }  // cancelled meanwhile
+                let task = session.downloadTask(with: url)
+                task.taskDescription = name
+                tasks[name] = task
+                task.resume()
+            } catch { finish(name, failed: true) }
         }
+    }
+
+    func cancel(_ ep: Episode) {
+        tasks[ep.fileName]?.cancel()
+        finish(ep.fileName, failed: false)
     }
 
     func delete(_ ep: Episode) {
         try? FileManager.default.removeItem(at: Self.localURL(ep))
-        objectWillChange.send()
+        refresh()
     }
-}
 
-/// UI language: "th" or "en" (UserDefaults "opth-lang").
-func tr(_ th: String, _ en: String, _ lang: String) -> String {
-    lang == "en" ? en : th
+    private func finish(_ name: String, failed didFail: Bool) {
+        active[name] = nil
+        tasks[name] = nil
+        if didFail { failed.insert(name) }
+        refresh()
+    }
+
+    private func refresh() {
+        let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let files = (try? FileManager.default.contentsOfDirectory(
+            at: folder, includingPropertiesForKeys: [.fileSizeKey])) ?? []
+        saved = Set(files.filter { file in
+            // Early builds could save a small error page as a video.
+            let size = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            return file.pathExtension == "mkv" && size > 1_000_000
+        }.map { $0.deletingPathExtension().lastPathComponent })
+    }
+
+    // The session's delegate queue is the main queue.
+    nonisolated func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
+                                didWriteData bytesWritten: Int64, totalBytesWritten: Int64,
+                                totalBytesExpectedToWrite: Int64) {
+        guard let name = downloadTask.taskDescription, totalBytesExpectedToWrite > 0 else { return }
+        let fraction = Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)
+        MainActor.assumeIsolated {
+            if fraction - (active[name] ?? 0) > 0.005 { active[name] = fraction }
+        }
+    }
+
+    nonisolated func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
+                                didFinishDownloadingTo location: URL) {
+        // The temporary file is deleted as soon as this returns.
+        guard let name = downloadTask.taskDescription else { return }
+        let status = (downloadTask.response as? HTTPURLResponse)?.statusCode ?? 0
+        var target = Self.localURL(name: name)
+        var moved = false
+        if (200..<300).contains(status) {
+            try? FileManager.default.removeItem(at: target)
+            moved = (try? FileManager.default.moveItem(at: location, to: target)) != nil
+            // Re-downloadable video must not fill the iCloud backup.
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try? target.setResourceValues(values)
+        }
+        let ok = moved
+        MainActor.assumeIsolated { finish(name, failed: !ok) }
+    }
+
+    nonisolated func urlSession(_ session: URLSession, task: URLSessionTask,
+                                didCompleteWithError error: Error?) {
+        guard let error, (error as? URLError)?.code != .cancelled,
+              let name = task.taskDescription else { return }
+        MainActor.assumeIsolated { finish(name, failed: true) }
+    }
 }

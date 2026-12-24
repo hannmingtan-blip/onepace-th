@@ -3,4 +3,4 @@ build/
 build.log
 *.xcodeproj/
 Sources/Info.plist
-Sources/Resources/
+Sources/Resources/thai/

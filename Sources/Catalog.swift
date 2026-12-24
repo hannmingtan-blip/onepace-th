@@ -1,91 +1,95 @@
 import Foundation
 
-/// Full catalog from ladyisatis/one-pace-metadata (all arcs/episodes,
-/// story order by part, Egghead last). Each episode's canonical MKV
-/// resolves via onepace.net/go/<slug>-<ep>?crc32=<CRC> → Pixeldrain.
+/// The catalog ships with the app (tools/build_catalog.py), so it opens at
+/// once and works offline.
 @MainActor
 final class Catalog: ObservableObject {
-    @Published var arcs: [Arc] = []
-    @Published var loading = false
-    @Published var error: String?
+    let arcs: [Arc]
+    let episodes: [Episode]
 
-    private struct Root: Decodable { let en: [MetaArc] }
-    private struct MetaArc: Decodable {
+    private struct BundledArc: Decodable {
         let part: Int
-        let title: String
-        let episodes: [MetaEpisode]
+        let name, nameTH, saga, about, aboutTH: String
+        let episodes: [BundledEpisode]
     }
-    private struct MetaEpisode: Decodable {
-        let episode: String
-        let standard: String
+    private struct BundledEpisode: Decodable {
+        let number, seconds: Int
+        let code, crc, file, title, titleTH: String
     }
 
-    func load() async {
-        guard !loading else { return }
-        loading = true
-        error = nil
-        defer { loading = false }
-        // Instant launch from cache, then refresh in background.
-        if let cached = UserDefaults.standard.data(forKey: "opth-catalog-cache"),
-           let root = try? JSONDecoder().decode(Root.self, from: cached) {
-            arcs = Self.build(root)
+    init() {
+        var bundled: [BundledArc] = []
+        if let url = Bundle.main.url(forResource: "catalog", withExtension: "json"),
+           let data = try? Data(contentsOf: url) {
+            bundled = (try? JSONDecoder().decode([BundledArc].self, from: data)) ?? []
         }
-        do {
-            let url = URL(string: "https://raw.githubusercontent.com/ladyisatis/one-pace-metadata/refs/heads/v2/metadata/arcs.json")!
-            let (data, _) = try await URLSession.shared.data(from: url)
-            UserDefaults.standard.set(data, forKey: "opth-catalog-cache")
-            let root = try JSONDecoder().decode(Root.self, from: data)
-            arcs = Self.build(root)
-        } catch {
-            if arcs.isEmpty { self.error = error.localizedDescription }
+        arcs = bundled.map { arc in
+            Arc(part: arc.part, name: arc.name, nameTH: arc.nameTH, saga: arc.saga,
+                about: arc.about, aboutTH: arc.aboutTH,
+                episodes: arc.episodes.map { ep in
+                    Episode(arc: arc.name, arcTH: arc.nameTH, number: ep.number,
+                            code: ep.code, crc32: ep.crc, fileID: ep.file,
+                            seconds: ep.seconds, titleEN: ep.title, titleTH: ep.titleTH)
+                })
         }
+        // Specials sit outside the story, so nothing "continues" into them.
+        episodes = arcs.filter { $0.part > 0 }.flatMap(\.episodes)
     }
 
-    private static func build(_ root: Root) -> [Arc] {
-        root.en
-                .sorted { $0.part < $1.part }
-                .compactMap { meta in
-                    let episodes = meta.episodes.compactMap { ep -> Episode? in
-                        guard !ep.standard.isEmpty,
-                              let number = Int(ep.episode) else { return nil }
-                        let slug = Self.slug(meta.title)
-                        let go = URL(string: "https://onepace.net/go/\(slug)-\(ep.episode)?crc32=\(ep.standard)")!
-                        return Episode(arc: meta.title, number: number,
-                                       crc32: ep.standard, goURL: go)
-                    }
-                    return episodes.isEmpty ? nil
-                        : Arc(name: meta.title, episodes: episodes)
-                }
+    func arc(of ep: Episode) -> Arc? { arcs.first { $0.name == ep.arc } }
+
+    func episode(id: String) -> Episode? {
+        arcs.lazy.flatMap(\.episodes).first { $0.id == id }
     }
 
-    static func slug(_ title: String) -> String {
-        title.lowercased()
-            .replacingOccurrences(of: "'", with: "")
-            .components(separatedBy: CharacterSet.alphanumerics.inverted)
-            .filter { !$0.isEmpty }
-            .joined(separator: "-")
+    /// The episode and everything after it, across arcs.
+    func queue(from ep: Episode) -> [Episode] {
+        guard let i = episodes.firstIndex(of: ep) else { return [ep] }
+        return Array(episodes[i...])
     }
 
-    /// Resolve go-link redirect to the Pixeldrain file API URL (MKV stream).
+    var sagas: [(name: String, arcs: [Arc])] {
+        var order: [String] = []
+        for arc in arcs where arc.part > 0 && !order.contains(arc.saga) { order.append(arc.saga) }
+        order.append("Specials")
+        return order.map { saga in (saga, arcs.filter { $0.saga == saga }) }
+            .filter { !$0.arcs.isEmpty }
+    }
+
+    static func sagaTitle(_ saga: String, _ lang: String) -> String {
+        guard lang == "th" else { return saga }
+        return ["East Blue": "อีสต์บลู", "Arabasta": "อลาบัสต้า", "Skypiea": "เกาะแห่งท้องฟ้า",
+                "Water Seven": "วอเตอร์เซเว่น", "Thriller Bark": "ทริลเลอร์บาร์ค",
+                "Summit War": "สงครามมหายุทธ", "Fishman Island": "เกาะมนุษย์เงือก",
+                "Dressrosa": "เดรสโรซ่า", "Four Emperors": "สี่จักรพรรดิ",
+                "Final Saga": "บทสุดท้าย", "Specials": "ตอนพิเศษ"][saga] ?? saga
+    }
+
+    /// Video URL. Uses the known file while it exists, else asks onepace.net.
     static func resolveStream(_ ep: Episode) async throws -> URL {
-        var req = URLRequest(url: ep.goURL)
-        req.httpMethod = "HEAD"
-        req.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
-        // Read the redirect target instead of loading Pixeldrain's viewer
-        // page, whose own status says nothing about the file.
+        if !ep.fileID.isEmpty {
+            let known = fileURL(ep.fileID)
+            var check = URLRequest(url: known, timeoutInterval: 15)
+            check.httpMethod = "HEAD"
+            let (_, response) = try await URLSession.shared.data(for: check)
+            if (response as? HTTPURLResponse).map({ $0.statusCode < 400 }) == true { return known }
+        }
+        guard let link = ep.linkURL else { throw URLError(.badURL) }
+        var request = URLRequest(url: link, timeoutInterval: 15)
+        request.httpMethod = "HEAD"
         let (_, response) = try await URLSession.shared.data(
-            for: req, delegate: StopAtPixeldrain())
-        guard let http = response as? HTTPURLResponse, http.statusCode < 400 else {
+            for: request, delegate: StopAtPixeldrain())
+        guard let http = response as? HTTPURLResponse, http.statusCode < 400,
+              let target = http.value(forHTTPHeaderField: "Location").flatMap({ URL(string: $0) }),
+              target.host?.contains("pixeldrain") == true,
+              let id = target.pathComponents.last, id.count > 1 else {
             throw URLError(.fileDoesNotExist)
         }
-        let target = http.value(forHTTPHeaderField: "Location")
-            .flatMap { URL(string: $0, relativeTo: http.url)?.absoluteURL }
-        guard let final = target ?? http.url,
-              final.host?.contains("pixeldrain") == true,
-              let id = final.pathComponents.last, !id.isEmpty else {
-            throw URLError(.badServerResponse)
-        }
-        return URL(string: "https://pixeldrain.net/api/file/\(id)")!
+        return fileURL(id)
+    }
+
+    private static func fileURL(_ id: String) -> URL {
+        URL(string: "https://pixeldrain.net/api/file/\(id)")!
     }
 }
 
