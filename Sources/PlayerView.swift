@@ -79,8 +79,9 @@ struct PlayerView: View {
                                     .frame(width: 52, height: 36)
                             }
                             Menu {
-                                Button("ซับไทย Thai") { model.setSubtitles(enabled: true) }
-                                Button("ปิดซับ Off") { model.setSubtitles(enabled: false) }
+                                Button("ซับไทย Thai") { model.setSubtitleMode("thai") }
+                                Button("English subs") { model.setSubtitleMode("english") }
+                                Button("ปิดซับ Off") { model.setSubtitleMode("off") }
                             } label: {
                                 Image(systemName: "captions.bubble")
                                     .font(.headline)
@@ -295,15 +296,23 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         player.position = Float(fraction)
     }
 
-    func setSubtitles(enabled: Bool) {
-        if enabled {
-            if let indexes = player.videoSubTitlesIndexes as? [NSNumber],
-               let last = indexes.last {
-                player.currentVideoSubTitleIndex = last.int32Value
-            }
-        } else {
+    func setSubtitleMode(_ mode: String) {
+        if mode == "off" {
             player.currentVideoSubTitleIndex = -1
+            return
         }
+        guard let indexes = player.videoSubTitlesIndexes as? [NSNumber],
+              let names = player.videoSubTitlesNames as? [String] else { return }
+        let pairs = Array(zip(indexes, names))
+        let pick: NSNumber?
+        if mode == "english" {
+            pick = pairs.first { $0.1.lowercased().contains("english") || $0.1.lowercased() == "eng" }?.0
+                ?? pairs.first?.0
+        } else {
+            pick = pairs.last { $0.1.lowercased().contains("thai") }?.0
+                ?? pairs.last?.0
+        }
+        if let pick { player.currentVideoSubTitleIndex = pick.int32Value }
     }
 
     func togglePlay() { player.isPlaying ? player.pause() : player.play() }
