@@ -332,7 +332,7 @@ struct HeroBillboard: View {
                            startPoint: .center, endPoint: .bottom)
             VStack(alignment: .leading, spacing: 10) {
                 Text(arc.name).font(.largeTitle.bold()).foregroundStyle(.white)
-                Text("\(arc.episodes.count) \(tr("ตอน", "episodes", lang)) · \(tr("เสียงญี่ปุ่น · ซับไทย", "Japanese audio · Thai subs", lang))")
+                Text("\(arc.episodes.count) \(tr("ตอน", "episodes", lang)) · \(tr("เสียงญี่ปุ่น", "Japanese audio", lang))")
                     .font(.subheadline).foregroundStyle(.white.opacity(0.85))
                 HStack(spacing: 12) {
                     if let first = arc.episodes.first {
