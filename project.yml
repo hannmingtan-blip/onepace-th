@@ -3,10 +3,6 @@ options:
   bundleIdPrefix: app.onepaceth
   deploymentTarget:
     iOS: "16.0"
-packages:
-  VLCKit:
-    url: https://code.videolan.org/videolan/VLCKit.git
-    from: 3.6.0
 targets:
   OnePaceTH:
     type: application
@@ -14,8 +10,6 @@ targets:
     sources:
       - Sources
     dependencies:
-      - package: VLCKit
-        product: MobileVLCKit
     info:
       path: Sources/Info.plist
       properties:
