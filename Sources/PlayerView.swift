@@ -19,6 +19,7 @@ struct PlayerView: View {
     @State private var scrubPosition: Double = 0
     @State private var showSubSettings = false
     @State private var introSkipped = false
+    @State private var locked = false
     @AppStorage("opth-sub-size") private var subSize: Double = 1.0
     @AppStorage("opth-sub-color") private var subColor: String = "white"
     @AppStorage("opth-lang") private var lang = "th"
@@ -94,6 +95,25 @@ struct PlayerView: View {
                                     .frame(width: 48, height: 48)
                                     .glassCircle()
                             }
+                            Button { locked.toggle(); if locked { showControls = true } } label: {
+                                Image(systemName: locked ? "lock.fill" : "lock.open")
+                                    .font(.headline)
+                                    .frame(width: 48, height: 48)
+                                    .glassCircle()
+                            }
+                            Menu {
+                                Button(tr("ปิด", "Off", lang)) { model.setSleepTimer(minutes: 0) }
+                                ForEach([15, 30, 45, 60], id: \.self) { mins in
+                                    Button("\(mins) \(tr("นาที", "min", lang))") {
+                                        model.setSleepTimer(minutes: mins)
+                                    }
+                                }
+                            } label: {
+                                Image(systemName: "moon.zzz")
+                                    .font(.headline)
+                                    .frame(width: 48, height: 48)
+                                    .glassCircle()
+                            }
                             AirPlayButton()
                                 .frame(width: 48, height: 48)
                                 .glassCircle()
@@ -124,6 +144,7 @@ struct PlayerView: View {
 
                     Spacer()
 
+                    if !locked {
                     // Centre transport
                     HStack(spacing: 40) {
                         transportButton("gobackward.10", size: 32, diameter: 64) {
@@ -143,7 +164,25 @@ struct PlayerView: View {
 
                     HStack {
                         Spacer()
-                        if model.position > 0.92 && hasNext {
+                        if let outro = model.outroStart, model.elapsed >= outro,
+                           hasNext {
+                            Button {
+                                idx += 1
+                                introSkipped = false
+                                model.playNext(episode)
+                                pokeControls()
+                            } label: {
+                                Text(tr("ข้ามตอนจบ", "Skip Credits", lang))
+                                    .font(.subheadline.bold())
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 18).padding(.vertical, 12)
+                                    .background(Color.black.opacity(0.55),
+                                                in: RoundedRectangle(cornerRadius: 8))
+                                    .overlay(RoundedRectangle(cornerRadius: 8)
+                                        .stroke(Color.white.opacity(0.85), lineWidth: 1.5))
+                            }
+                            .buttonStyle(PressScaleStyle())
+                        } else if model.position > 0.92 && hasNext {
                             Button {
                                 idx += 1
                                 introSkipped = false
@@ -198,6 +237,7 @@ struct PlayerView: View {
                     .shadow(color: .black.opacity(0.6), radius: 4)
                     .padding(.horizontal, 24)
                     .padding(.bottom, 24)
+                    }
                 }
                 .transition(.opacity.combined(with: .scale(scale: 0.98)))
             }
@@ -255,6 +295,14 @@ struct PlayerView: View {
                 Capsule().fill(Color.white)
                     .frame(width: max(0, width * fraction),
                            height: scrubbing ? 8 : 4)
+                ForEach(Array(model.chapters.enumerated()), id: \.offset) { _, ch in
+                    if model.durationSeconds > 0, ch.start > 0 {
+                        Rectangle().fill(Color.white.opacity(0.85))
+                            .frame(width: 2, height: 8)
+                            .offset(x: width * CGFloat(ch.start)
+                                    / CGFloat(model.durationSeconds) - 1)
+                    }
+                }
             }
             .frame(height: 28)
             .contentShape(Rectangle())
@@ -426,6 +474,9 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     @Published var elapsed: Int = 0
     @Published var introStart: Int = 5
     @Published var introEnd: Int = 150
+    @Published var chapters: [(start: Int, duration: Int, name: String)] = []
+    @Published var durationSeconds: Int = 0
+    private var sleepTimer: Timer?
     @Published var status = "กำลังโหลด Loading…"
     private var started = false
 
@@ -547,6 +598,10 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     /// name, else a 60-120s chapter starting in the first 3 minutes.
     func detectIntro() {
         let chapters = player.chapterDescriptions(ofTitle: 0)
+        self.chapters = chapters.map {
+            ($0.timeOffset.intValue / 1000, $0.durationTime.intValue / 1000,
+             $0.name ?? "")
+        }
         for ch in chapters {
             let name = (ch.name ?? "").lowercased()
             let start = ch.timeOffset.intValue / 1000
@@ -560,6 +615,27 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
                 return
             }
         }
+    }
+
+    func setSleepTimer(minutes: Int) {
+        sleepTimer?.invalidate()
+        guard minutes > 0 else { return }
+        sleepTimer = Timer.scheduledTimer(withTimeInterval: Double(minutes * 60),
+                                          repeats: false) { [weak self] _ in
+            self?.player.pause()
+            self?.playing = false
+        }
+    }
+
+    var outroStart: Int? {
+        for ch in chapters {
+            let name = ch.name.lowercased()
+            if name.contains("ending") || name == "ed" || name.contains("outro")
+                || name.contains("credits") {
+                return ch.start
+            }
+        }
+        return nil
     }
 
     func skipIntro() {
