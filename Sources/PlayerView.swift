@@ -5,7 +5,10 @@ import AVFoundation
 /// Clean-source playback: canonical MKV streamed from Pixeldrain,
 /// Japanese audio, bundled Thai ASS as external subtitle slave.
 struct PlayerView: View {
-    let episode: Episode
+    let queue: [Episode]
+    @State private var idx = 0
+    var episode: Episode { queue[min(idx, queue.count - 1)] }
+    var hasNext: Bool { idx + 1 < queue.count }
     @StateObject private var model = PlayerModel()
     @Environment(\.dismiss) private var dismiss
     @State private var showControls = true
@@ -124,6 +127,38 @@ struct PlayerView: View {
                     .foregroundStyle(.white)
 
                     Spacer()
+
+                    HStack {
+                        Spacer()
+                        if model.position < 0.15 {
+                            Button {
+                                model.skipIntro(); pokeControls()
+                            } label: {
+                                Text("ข้ามอินโทร Skip intro")
+                                    .font(.subheadline.bold())
+                                    .padding(.horizontal, 16).padding(.vertical, 10)
+                                    .glassCapsule()
+                            }
+                        }
+                        if hasNext {
+                            Button {
+                                idx += 1
+                                model.playNext(episode)
+                                pokeControls()
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Text("ตอนต่อไป Next")
+                                        .font(.subheadline.bold())
+                                    Image(systemName: "forward.end.fill")
+                                }
+                                .padding(.horizontal, 16).padding(.vertical, 10)
+                                .glassCapsule()
+                            }
+                        }
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 12)
 
                     // Bottom floating pill: scrubber
                     HStack(spacing: 12) {
@@ -480,6 +515,23 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         default:
             thai?.isSelectedExclusively = true
         }
+    }
+
+    func skipIntro() {
+        if player.numberOfChapters(forTitle: 0) > 1 {
+            player.nextChapter()
+        } else {
+            player.jumpForward(90)
+        }
+    }
+
+    func playNext(_ ep: Episode) {
+        player.stop()
+        started = false
+        loading = true
+        error = nil
+        position = 0
+        start(ep)
     }
 
     func togglePlay() { player.isPlaying ? player.pause() : player.play() }
