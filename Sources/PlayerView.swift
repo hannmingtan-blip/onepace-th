@@ -138,7 +138,7 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     }
 
     func togglePlay() { player.isPlaying ? player.pause() : player.play() }
-    func jump(_ seconds: Int32) { player.jump(withOffset: seconds) }
+    func jump(_ seconds: Int32) { if seconds >= 0 { player.jumpForward(seconds) } else { player.jumpBackward(-seconds) } }
     func setRate(_ r: Float) { rate = r; player.rate = r }
     func stop() { player.stop() }
 
