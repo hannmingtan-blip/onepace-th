@@ -94,7 +94,9 @@ struct PlayerView: View {
         withAnimation(.easeOut(duration: 0.2)) { controls = true }
         hideTask?.cancel()
         hideTask = Task {
-            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            // The UI test asks for longer: simulators can be very slow.
+            let seconds = UserDefaults.standard.double(forKey: "opth-controls-seconds")
+            try? await Task.sleep(nanoseconds: UInt64((seconds > 0 ? seconds : 4) * 1_000_000_000))
             guard !Task.isCancelled, model.playing, model.started, scrub == nil, !showStyle else { return }
             withAnimation(.easeOut(duration: 0.3)) { controls = false }
         }

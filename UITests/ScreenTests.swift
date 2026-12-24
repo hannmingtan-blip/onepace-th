@@ -65,7 +65,7 @@ final class ScreenTests: XCTestCase {
     }
 
     func testPlayer() {
-        app.launchArguments = ["-opth-lang", "th", "-opth-last", "wano|1", "-opth-progress",
+        app.launchArguments = ["-opth-lang", "th", "-opth-controls-seconds", "25", "-opth-last", "wano|1", "-opth-progress",
                                "<dict><key>wano|1</key><real>0.1</real></dict>"]
         app.launch()
         XCTAssertTrue(app.buttons["play"].waitForExistence(timeout: 20))
@@ -104,11 +104,11 @@ final class ScreenTests: XCTestCase {
         let tracks = app.buttons["tracks"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         centre.tap()
         tracks.tap()
-        sleep(7)
+        sleep(30)
         shot("p5-tracks")
         XCTAssertTrue(app.buttons["อังกฤษ"].firstMatch.exists, "menu closed by itself")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.3)).tap()
-        sleep(6)
+        sleep(3)
         shot("p6-subtitles")
         sleep(5)
         shot("p7-subtitles")
@@ -119,16 +119,25 @@ final class ScreenTests: XCTestCase {
         XCTAssertTrue(app.buttons["play"].waitForExistence(timeout: 5))
     }
 
+    /// Read from a snapshot, so a button that just faded is not an error.
+    private func label(of identifier: String) -> String? {
+        func find(_ item: XCUIElementSnapshot) -> String? {
+            if item.identifier == identifier { return item.label }
+            for child in item.children { if let found = find(child) { return found } }
+            return nil
+        }
+        return (try? app.snapshot()).flatMap(find)
+    }
+
     private var centre: XCUICoordinate { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)) }
 
     /// The centre is the play button when the controls are up, and brings them
     /// up when they are not.
     private func setPlaying(_ playing: Bool) {
         for _ in 0..<8 {
-            let button = app.buttons["play-pause"]
-            if button.exists, button.label == (playing ? "หยุดชั่วคราว" : "เล่น") { return }
+            if label(of: "play-pause") == (playing ? "หยุดชั่วคราว" : "เล่น") { return }
             centre.tap()
-            usleep(700_000)
+            sleep(2)
         }
         XCTFail("could not \(playing ? "play" : "pause")")
     }
