@@ -14,7 +14,10 @@ struct PlayerView: View {
             VLCVideoView(player: model.player)
                 .ignoresSafeArea()
             if model.loading {
-                ProgressView().tint(.white)
+                VStack(spacing: 10) {
+                    ProgressView().tint(.white)
+                    Text(model.status).font(.footnote).foregroundStyle(.white.opacity(0.7))
+                }
             }
             if let error = model.error {
                 VStack(spacing: 12) {
@@ -93,6 +96,7 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     @Published var rate: Float = 1
     @Published var timeText = "0:00"
     @Published var error: String?
+    @Published var status = "กำลังโหลด Loading…"
     private var started = false
 
     override init() {
@@ -105,9 +109,14 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         started = true
         Task {
             do {
+                status = "กำลังหาไฟล์ Resolving stream…"
                 let stream = try await Catalog.resolveStream(ep)
+                status = "เชื่อมต่อ \(stream.host ?? "")\(stream.path)"
                 let media = VLCMedia(url: stream)
-                media.addOptions(["network-caching": 3000])
+                media.addOptions([
+                    "network-caching": 5000,
+                    "http-user-agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15",
+                ])
                 player.media = media
                 player.play()
                 // Japanese audio track
@@ -144,6 +153,7 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     nonisolated func mediaPlayerStateChanged(_ aNotification: Notification) {
         Task { @MainActor in
             playing = player.isPlaying
+            status = "VLC state: \(player.state.rawValue)"
             if player.state == .playing { loading = false }
             if player.state == .error {
                 error = "Stream error"
