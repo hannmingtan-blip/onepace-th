@@ -1,0 +1,6 @@
+__pycache__/
+build/
+build.log
+*.xcodeproj/
+Sources/Info.plist
+Sources/Resources/

@@ -33,6 +33,7 @@ enum Library {
 final class Downloads: ObservableObject {
     static let shared = Downloads()
     @Published var active: [String: Double] = [:]
+    @Published var failed: Set<String> = []
 
     static func localURL(_ ep: Episode) -> URL {
         let docs = FileManager.default.urls(for: .documentDirectory,
@@ -51,6 +52,7 @@ final class Downloads: ObservableObject {
     func download(_ ep: Episode) {
         guard active[ep.id] == nil, !Self.isDownloaded(ep) else { return }
         active[ep.id] = 0
+        failed.remove(ep.id)
         Task {
             do {
                 let stream = try await Catalog.resolveStream(ep)
@@ -62,9 +64,17 @@ final class Downloads: ObservableObject {
                 let size = (try? FileManager.default.attributesOfItem(
                     atPath: temp.path)[.size] as? Int) ?? 0
                 guard size > 1_000_000 else { throw URLError(.zeroByteResource) }
-                try FileManager.default.moveItem(at: temp, to: Self.localURL(ep))
+                // An earlier build may have left a saved error page here.
+                var target = Self.localURL(ep)
+                try? FileManager.default.removeItem(at: target)
+                try FileManager.default.moveItem(at: temp, to: target)
+                // Re-downloadable video must not fill the iCloud backup.
+                var values = URLResourceValues()
+                values.isExcludedFromBackup = true
+                try? target.setResourceValues(values)
             } catch {
                 print("Download failed for \(ep.id): \(error)")
+                failed.insert(ep.id)
             }
             active[ep.id] = nil
             objectWillChange.send()

@@ -150,7 +150,7 @@ struct PlayerView: View {
                                     .glassCapsule()
                             }
                             Button { dismiss() } label: {
-                                Text(tr("ดูต่อ", "Continue Watching", lang))
+                                Text(tr("กลับ", "Back", lang))
                                     .font(.subheadline.weight(.medium))
                                     .padding(.horizontal, 20).frame(height: 44)
                                     .glassCapsule()
@@ -294,6 +294,7 @@ struct PlayerView: View {
         .onChange(of: model.ended) { ended in
             if ended && hasNext {
                 idx += 1
+                introSkipped = false
                 model.playNext(episode)
             }
         }
@@ -572,6 +573,33 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
             "white": 16777215, "yellow": 16776960, "cyan": 65535,
             "green": 65280, "pink": 16711935
         ][color] ?? 16777215
+        // The colour is baked into the ASS style, so a change during
+        // playback needs the recoloured file attached again.
+        if let thaiSubs, subColorValue != attachedColor {
+            _ = player.addPlaybackSlave(colouredSubs(thaiSubs), type: .subtitle, enforce: true)
+        }
+    }
+
+    private var thaiSubs: URL?
+    private var attachedColor: Int?
+
+    /// Copy of the bundled ASS with the chosen colour as its primary
+    /// colour. ASS carries its own styling and ignores freetype-color.
+    private func colouredSubs(_ bundled: URL) -> URL {
+        attachedColor = subColorValue
+        guard let text = try? String(contentsOf: bundled, encoding: .utf8) else { return bundled }
+        // ASS colours are &HAABBGGRR.
+        let r = (subColorValue >> 16) & 0xFF, g = (subColorValue >> 8) & 0xFF, b = subColorValue & 0xFF
+        let ass = String(format: "&H00%02X%02X%02X", b, g, r)
+        let base = bundled.deletingPathExtension().lastPathComponent
+        let out = FileManager.default.temporaryDirectory
+            .appendingPathComponent("\(base)-\(subColorValue).ass")
+        do {
+            try text.replacingOccurrences(of: "Style: Thai,Helvetica,54,&H00FFFFFF",
+                                          with: "Style: Thai,Helvetica,54,\(ass)")
+                .write(to: out, atomically: true, encoding: .utf8)
+            return out
+        } catch { return bundled }
     }
 
     func startPiP() {
@@ -581,12 +609,17 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     func start(_ ep: Episode) {
         guard !started else { return }
         started = true
-        Task {
+        loading = true
+        error = nil
+        startTask?.cancel()
+        startTask = Task {
             do {
                 status = "กำลังหาไฟล์ Resolving stream…"
                 let stream = Downloads.isDownloaded(ep)
                     ? Downloads.localURL(ep)
                     : try await Catalog.resolveStream(ep)
+                // The player may have been closed while resolving.
+                guard !Task.isCancelled else { return }
                 status = "เชื่อมต่อ \(stream.host ?? "")\(stream.path)"
                 guard let media = VLCMedia(url: stream) else { throw URLError(.badURL) }
                 media.addOptions([
@@ -598,36 +631,37 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
                 ])
                 player.media = media
                 player.play()
-                self.pendingSetup = ep
-                self.trySetup(attempt: 0)
+                self.beginSetup(ep)
             } catch {
+                guard !Task.isCancelled else { return }
+                self.started = false  // lets Retry run
                 self.error = error.localizedDescription
                 self.loading = false
             }
         }
     }
 
-    private var pendingSetup: Episode?
-    private var setupDone = false
+    private var startTask: Task<Void, Never>?
+    private var setupTask: Task<Void, Never>?
 
-    /// Apply audio/subs/resume only once the media has opened and
-    /// tracks exist; retry for slow connections (up to ~30s).
-    private func trySetup(attempt: Int) {
-        guard let ep = pendingSetup, !setupDone else { return }
-        let opened = player.media != nil
-            && (player.audioTracks.count > 0 || player.state == .playing)
-        if opened {
-            setupDone = true
-            selectJapaneseAudio()
-            attachThaiSubs(ep)
-            detectIntro()
-            let resume = Library.fraction(ep)
-            if resume > 0.02 && resume < 0.9 {
-                player.position = resume
-            }
-        } else if attempt < 30 {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
-                self?.trySetup(attempt: attempt + 1)
+    /// Apply audio, subs and resume once this media is really playing and
+    /// has tracks, however long a slow connection takes to get there.
+    private func beginSetup(_ ep: Episode) {
+        setupTask?.cancel()
+        setupTask = Task { [weak self] in
+            while !Task.isCancelled {
+                // Wait first: right after a switch the player can still
+                // report the previous episode's tracks.
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                guard let self, !Task.isCancelled else { return }
+                guard self.player.state == .playing,
+                      !self.player.audioTracks.isEmpty else { continue }
+                self.selectJapaneseAudio()
+                self.attachThaiSubs(ep)
+                self.detectIntro()
+                let resume = Library.fraction(ep)
+                if resume > 0.02 && resume < 0.9 { self.player.position = resume }
+                return
             }
         }
     }
@@ -639,9 +673,12 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
 
     private func attachThaiSubs(_ ep: Episode) {
         let name = ep.id.replacingOccurrences(of: "|", with: "-")
-        if let url = Bundle.main.url(forResource: name, withExtension: "ass") {
+        if let bundled = Bundle.main.url(forResource: name, withExtension: "ass") {
+            thaiSubs = bundled
+            let url = colouredSubs(bundled)
             _ = player.addPlaybackSlave(url, type: .subtitle, enforce: true)
         } else {
+            thaiSubs = nil
             // No Thai yet for this arc: default to English, never a
             // random embedded track (e.g. Spanish).
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
@@ -731,8 +768,8 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     }
 
     func playNext(_ ep: Episode) {
-        setupDone = false
-        pendingSetup = nil
+        setupTask?.cancel()
+        thaiSubs = nil
         introStart = 0
         introEnd = 0
         chapters = []
@@ -751,7 +788,12 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         else { player.jumpBackward(Double(-seconds)) }
     }
     func setRate(_ r: Float) { rate = r; player.rate = r }
-    func stop() { player.stop() }
+    func stop() {
+        startTask?.cancel()
+        setupTask?.cancel()
+        sleepTimer?.invalidate()
+        player.stop()
+    }
 
     nonisolated func mediaPlayerStateChanged(_ newState: VLCMediaPlayerState) {
         Task { @MainActor in
@@ -762,6 +804,8 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
             if newState == .error {
                 error = "Stream error"
                 loading = false
+                started = false  // lets Retry run
+                setupTask?.cancel()
             }
             drawable.pipController?.invalidatePlaybackState()
         }
@@ -783,6 +827,7 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
             elapsed = player.time.intValue / 1000
             if let len = player.media?.length {
                 durationText = len.stringValue
+                durationSeconds = Int(len.intValue) / 1000
                 let remain = max(0, len.intValue - player.time.intValue)
                 remainingText = "-" + VLCTime(int: remain).stringValue
             }

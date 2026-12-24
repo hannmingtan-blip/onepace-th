@@ -23,6 +23,7 @@ final class Catalog: ObservableObject {
     func load() async {
         guard !loading else { return }
         loading = true
+        error = nil
         defer { loading = false }
         // Instant launch from cache, then refresh in background.
         if let cached = UserDefaults.standard.data(forKey: "opth-catalog-cache"),
@@ -70,15 +71,31 @@ final class Catalog: ObservableObject {
         var req = URLRequest(url: ep.goURL)
         req.httpMethod = "HEAD"
         req.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
-        let (_, response) = try await URLSession.shared.data(for: req)
-        if let http = response as? HTTPURLResponse, http.statusCode >= 400 {
+        // Read the redirect target instead of loading Pixeldrain's viewer
+        // page, whose own status says nothing about the file.
+        let (_, response) = try await URLSession.shared.data(
+            for: req, delegate: StopAtPixeldrain())
+        guard let http = response as? HTTPURLResponse, http.statusCode < 400 else {
             throw URLError(.fileDoesNotExist)
         }
-        guard let final = response.url,
+        let target = http.value(forHTTPHeaderField: "Location")
+            .flatMap { URL(string: $0, relativeTo: http.url)?.absoluteURL }
+        guard let final = target ?? http.url,
               final.host?.contains("pixeldrain") == true,
               let id = final.pathComponents.last, !id.isEmpty else {
             throw URLError(.badServerResponse)
         }
         return URL(string: "https://pixeldrain.net/api/file/\(id)")!
+    }
+}
+
+/// Follows redirects until one points at Pixeldrain, then stops there.
+private final class StopAtPixeldrain: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest,
+                    completionHandler: @escaping (URLRequest?) -> Void) {
+        let stop = request.url?.host?.contains("pixeldrain") == true
+        completionHandler(stop ? nil : request)
     }
 }

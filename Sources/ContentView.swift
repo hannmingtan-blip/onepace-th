@@ -304,8 +304,9 @@ struct DownloadButton: View {
             ProgressView().tint(.white)
         } else {
             Button { downloads.download(episode) } label: {
-                Image(systemName: "arrow.down.circle")
-                    .foregroundStyle(.white.opacity(0.7))
+                let failed = downloads.failed.contains(episode.id)
+                Image(systemName: failed ? "exclamationmark.circle" : "arrow.down.circle")
+                    .foregroundStyle(failed ? Color.red : Color.white.opacity(0.7))
             }
             .buttonStyle(.plain)
         }
