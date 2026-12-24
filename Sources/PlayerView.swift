@@ -17,6 +17,7 @@ struct PlayerView: View {
     @State private var scrubbing = false
     @State private var scrubPosition: Double = 0
     @State private var showSubSettings = false
+    @State private var introSkipped = false
     @AppStorage("opth-sub-size") private var subSize: Double = 1.0
     @AppStorage("opth-sub-color") private var subColor: String = "white"
     @AppStorage("opth-lang") private var lang = "th"
@@ -139,6 +140,7 @@ struct PlayerView: View {
                         if model.position > 0.92 && hasNext {
                             Button {
                                 idx += 1
+                                introSkipped = false
                                 model.playNext(episode)
                                 pokeControls()
                             } label: {
@@ -153,9 +155,9 @@ struct PlayerView: View {
                                 .background(.white, in: RoundedRectangle(cornerRadius: 12))
                             }
                             .buttonStyle(PressScaleStyle())
-                        } else if model.position < 0.12 {
+                        } else if !introSkipped && model.elapsed >= 5 && model.elapsed < 150 {
                             Button {
-                                model.skipIntro(); pokeControls()
+                                introSkipped = true; model.skipIntro(); pokeControls()
                             } label: {
                                 Text(tr("ข้ามอินโทร", "Skip Intro", lang))
                                     .font(.subheadline.bold())
@@ -405,6 +407,7 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     @Published var position: Double = 0
     @Published var error: String?
     @Published var ended = false
+    @Published var elapsed: Int = 0
     @Published var status = "กำลังโหลด Loading…"
     private var started = false
 
@@ -568,6 +571,7 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     nonisolated func mediaPlayerTimeChanged(_ aNotification: Notification) {
         Task { @MainActor in
             timeText = player.time.stringValue
+            elapsed = player.time.intValue / 1000
             if let len = player.media?.length {
                 durationText = len.stringValue
                 let remain = max(0, len.intValue - player.time.intValue)
