@@ -21,14 +21,27 @@ final class Catalog: ObservableObject {
     }
 
     func load() async {
-        guard arcs.isEmpty, !loading else { return }
+        guard !loading else { return }
         loading = true
         defer { loading = false }
+        // Instant launch from cache, then refresh in background.
+        if let cached = UserDefaults.standard.data(forKey: "opth-catalog-cache"),
+           let root = try? JSONDecoder().decode(Root.self, from: cached) {
+            arcs = Self.build(root)
+        }
         do {
             let url = URL(string: "https://raw.githubusercontent.com/ladyisatis/one-pace-metadata/refs/heads/v2/metadata/arcs.json")!
             let (data, _) = try await URLSession.shared.data(from: url)
+            UserDefaults.standard.set(data, forKey: "opth-catalog-cache")
             let root = try JSONDecoder().decode(Root.self, from: data)
-            arcs = root.en
+            arcs = Self.build(root)
+        } catch {
+            if arcs.isEmpty { self.error = error.localizedDescription }
+        }
+    }
+
+    private static func build(_ root: Root) -> [Arc] {
+        root.en
                 .sorted { $0.part < $1.part }
                 .compactMap { meta in
                     let episodes = meta.episodes.compactMap { ep -> Episode? in
@@ -42,9 +55,6 @@ final class Catalog: ObservableObject {
                     return episodes.isEmpty ? nil
                         : Arc(name: meta.title, episodes: episodes)
                 }
-        } catch {
-            self.error = error.localizedDescription
-        }
     }
 
     static func slug(_ title: String) -> String {
