@@ -10,6 +10,49 @@ struct ContentView: View {
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
+                    if let last = continueEpisode {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("ดูต่อ Continue watching")
+                                .font(.title3.bold()).foregroundStyle(.white)
+                            NavigationLink {
+                                PlayerView(queue: queueFrom(last))
+                            } label: {
+                                HStack(spacing: 16) {
+                                    Image(systemName: "play.circle.fill")
+                                        .font(.largeTitle).foregroundStyle(.white)
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(last.title).font(.body.bold())
+                                            .foregroundStyle(.white)
+                                        ProgressView(value: Library.fraction(last))
+                                            .tint(.white)
+                                    }
+                                }
+                                .padding(16)
+                                .glassCapsule()
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .padding(.bottom, 10)
+                    }
+                    if !search.isEmpty {
+                        ForEach(episodeResults) { ep in
+                            NavigationLink {
+                                PlayerView(queue: queueFrom(ep))
+                            } label: {
+                                HStack {
+                                    Text(ep.title).foregroundStyle(.white)
+                                    Spacer()
+                                    if Library.isWatched(ep) {
+                                        Image(systemName: "checkmark.circle.fill")
+                                            .foregroundStyle(.green)
+                                    }
+                                }
+                                .padding(.horizontal, 16).padding(.vertical, 12)
+                                .glassCapsule()
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
                     ForEach(filteredArcs) { arc in
                         NavigationLink(value: arc.name) {
                             ArcRow(arc: arc)
@@ -45,6 +88,24 @@ struct ContentView: View {
             .task { await catalog.load() }
         }
         .preferredColorScheme(.dark)
+    }
+
+    private var continueEpisode: Episode? {
+        guard let id = Library.lastEpisodeId else { return nil }
+        return catalog.arcs.flatMap(\.episodes).first { $0.id == id }
+    }
+
+    private func queueFrom(_ ep: Episode) -> [Episode] {
+        guard let arc = catalog.arcs.first(where: { $0.name == ep.arc }),
+              let i = arc.episodes.firstIndex(where: { $0.id == ep.id })
+        else { return [ep] }
+        return Array(arc.episodes[i...])
+    }
+
+    private var episodeResults: [Episode] {
+        catalog.arcs.flatMap(\.episodes)
+            .filter { $0.title.localizedCaseInsensitiveContains(search) }
+            .prefix(30).map { $0 }
     }
 
     private var filteredArcs: [Arc] {
@@ -94,7 +155,7 @@ struct ArcRow: View {
                 Text(arc.name)
                     .font(.body.weight(.semibold))
                     .foregroundStyle(.white)
-                Text("\(arc.episodes.count) ตอน · เสียงญี่ปุ่น")
+                Text("\(arc.episodes.count) ตอน · ดูแล้ว \(arc.episodes.filter { Library.isWatched($0) }.count) · เสียงญี่ปุ่น")
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.55))
             }
@@ -143,6 +204,11 @@ struct EpisodeListView: View {
                                     .foregroundStyle(.white.opacity(0.55))
                             }
                             Spacer()
+                            if Library.isWatched(ep) {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundStyle(.green)
+                            }
+                            DownloadButton(episode: ep)
                             Image(systemName: "play.circle.fill")
                                 .font(.title2)
                                 .foregroundStyle(.white.opacity(0.85))
@@ -160,5 +226,29 @@ struct EpisodeListView: View {
         .background(Color.black)
         .navigationTitle(arc.name)
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+
+struct DownloadButton: View {
+    let episode: Episode
+    @ObservedObject private var downloads = Downloads.shared
+
+    var body: some View {
+        if Downloads.isDownloaded(episode) {
+            Button { downloads.delete(episode) } label: {
+                Image(systemName: "arrow.down.circle.fill")
+                    .foregroundStyle(.green)
+            }
+            .buttonStyle(.plain)
+        } else if downloads.active[episode.id] != nil {
+            ProgressView().tint(.white)
+        } else {
+            Button { downloads.download(episode) } label: {
+                Image(systemName: "arrow.down.circle")
+                    .foregroundStyle(.white.opacity(0.7))
+            }
+            .buttonStyle(.plain)
+        }
     }
 }
