@@ -383,39 +383,6 @@ struct VLCVideoView: UIViewRepresentable {
     func updateUIView(_ uiView: UIView, context: Context) {}
 }
 
-/// PiP-capable drawable for VLCKit 4.
-final class PiPDrawable: NSObject, VLCDrawable, VLCPictureInPictureDrawable,
-                         VLCPictureInPictureMediaControlling {
-    weak var container: UIView?
-    weak var player: VLCMediaPlayer?
-    var pipController: VLCPictureInPictureWindowControlling?
-
-    @objc func addSubview(_ view: UIView) {
-        guard let container else { return }
-        view.frame = container.bounds
-        view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        container.addSubview(view)
-    }
-
-    @objc var bounds: CGRect { container?.bounds ?? .zero }
-
-    @objc var mediaController: VLCPictureInPictureMediaControlling { self }
-
-    @objc var pictureInPictureReady: (VLCPictureInPictureWindowControlling) -> Void {
-        { [weak self] controller in self?.pipController = controller }
-    }
-
-    @objc func play() { player?.play() }
-    @objc func pause() { player?.pause() }
-    @objc func seek(by offset: Int64, completion: @escaping () -> Void) {
-        _ = player?.jump(withOffset: Int32(offset), completion: completion)
-    }
-    @objc func mediaLength() -> Int64 { Int64(player?.media?.length.intValue ?? 0) }
-    @objc func mediaTime() -> Int64 { Int64(player?.time.intValue ?? 0) }
-    @objc func isMediaSeekable() -> Bool { player?.isSeekable ?? false }
-    @objc func isMediaPlaying() -> Bool { player?.isPlaying ?? false }
-}
-
 @MainActor
 final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     let player = VLCMediaPlayer()
