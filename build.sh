@@ -5,17 +5,8 @@ unzip -o thai-subs.zip -d Sources/Resources/thai || true
 echo "Thai ASS files: $(ls Sources/Resources/thai | wc -l)"
 brew install xcodegen
 xcodegen generate
-cat > Podfile <<'POD'
-platform :ios, '16.0'
-target 'OnePaceTH' do
-  use_frameworks!
-  pod 'MobileVLCKit', '3.7.5'
-end
-POD
-pod install 2>&1 | tee pod.log
-if [ ! -d OnePaceTH.xcworkspace ]; then grep -iE 'error|\[!\]|warn' pod.log | head -40 | while IFS= read -r l; do echo "::error::$l"; done; ls -la; exit 1; fi
 xcodebuild clean build \
-  -workspace OnePaceTH.xcworkspace \
+  -project OnePaceTH.xcodeproj \
   -scheme OnePaceTH \
   -configuration Release \
   -destination 'generic/platform=iOS' \
