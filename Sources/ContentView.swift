@@ -5,6 +5,7 @@ import SwiftUI
 struct ContentView: View {
     @StateObject private var catalog = Catalog()
     @State private var search = ""
+    @AppStorage("opth-lang") private var lang = "th"
 
     var body: some View {
         NavigationStack {
@@ -12,7 +13,7 @@ struct ContentView: View {
                 LazyVStack(alignment: .leading, spacing: 10) {
                     if let last = continueEpisode {
                         VStack(alignment: .leading, spacing: 10) {
-                            Text("ดูต่อ")
+                            Text(tr("ดูต่อ", "Continue watching", lang))
                                 .font(.title3.bold()).foregroundStyle(.white)
                             NavigationLink {
                                 PlayerView(queue: queueFrom(last))
@@ -81,7 +82,17 @@ struct ContentView: View {
             }
             .background(Color.black)
             .navigationTitle("One Pace TH")
-            .searchable(text: $search, prompt: "ค้นหา")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Picker("", selection: $lang) {
+                        Text("ไทย").tag("th")
+                        Text("EN").tag("en")
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 110)
+                }
+            }
+            .searchable(text: $search, prompt: tr("ค้นหา", "Search", lang))
             .navigationDestination(for: String.self) { arcName in
                 if let arc = catalog.arcs.first(where: { $0.name == arcName }) {
                     EpisodeListView(arc: arc)
@@ -305,6 +316,7 @@ struct DownloadButton: View {
 /// Netflix-style hero billboard with Liquid Glass actions.
 struct HeroBillboard: View {
     let arc: Arc
+    @AppStorage("opth-lang") private var lang = "th"
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
@@ -320,7 +332,7 @@ struct HeroBillboard: View {
                            startPoint: .center, endPoint: .bottom)
             VStack(alignment: .leading, spacing: 10) {
                 Text(arc.name).font(.largeTitle.bold()).foregroundStyle(.white)
-                Text("\(arc.episodes.count) ตอน · เสียงญี่ปุ่น · ซับไทย")
+                Text("\(arc.episodes.count) \(tr("ตอน", "episodes", lang)) · \(tr("เสียงญี่ปุ่น · ซับไทย", "Japanese audio · Thai subs", lang))")
                     .font(.subheadline).foregroundStyle(.white.opacity(0.85))
                 HStack(spacing: 12) {
                     if let first = arc.episodes.first {
@@ -329,7 +341,7 @@ struct HeroBillboard: View {
                         } label: {
                             HStack(spacing: 8) {
                                 Image(systemName: "play.fill")
-                                Text("เล่น").bold()
+                                Text(tr("เล่น", "Play", lang)).bold()
                             }
                             .foregroundStyle(.black)
                             .padding(.horizontal, 26).padding(.vertical, 12)
@@ -340,7 +352,7 @@ struct HeroBillboard: View {
                     NavigationLink(value: arc.name) {
                         HStack(spacing: 8) {
                             Image(systemName: "info.circle")
-                            Text("ตอนทั้งหมด").bold()
+                            Text(tr("ตอนทั้งหมด", "Episodes", lang)).bold()
                         }
                         .foregroundStyle(.white)
                         .padding(.horizontal, 20).padding(.vertical, 12)
@@ -358,6 +370,7 @@ struct HeroBillboard: View {
 /// Netflix shelf poster card with glass caption + progress.
 struct PosterCard: View {
     let arc: Arc
+    @AppStorage("opth-lang") private var lang = "th"
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -372,7 +385,7 @@ struct PosterCard: View {
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.white)
                 .lineLimit(1)
-            Text("\(arc.episodes.count) ตอน")
+            Text("\(arc.episodes.count) \(tr("ตอน", "episodes", lang))")
                 .font(.caption).foregroundStyle(.white.opacity(0.55))
             let watched = arc.episodes.filter { Library.isWatched($0) }.count
             if watched > 0 {
