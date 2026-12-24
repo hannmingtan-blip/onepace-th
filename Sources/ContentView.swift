@@ -9,7 +9,7 @@ struct ContentView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 6) {
+                LazyVStack(alignment: .leading, spacing: 10) {
                     ForEach(filteredArcs) { arc in
                         NavigationLink(value: arc.name) {
                             ArcRow(arc: arc)
@@ -103,7 +103,9 @@ struct ArcRow: View {
                 .font(.caption.bold())
                 .foregroundStyle(.white.opacity(0.35))
         }
-        .padding(.vertical, 8)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .glassCapsule()
         .contentShape(Rectangle())
     }
 }
