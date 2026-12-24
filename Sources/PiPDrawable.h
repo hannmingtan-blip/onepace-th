@@ -9,6 +9,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, weak, nullable) UIView *container;
 @property (nonatomic, weak, nullable) VLCMediaPlayer *player;
 @property (nonatomic, strong, nullable) id<VLCPictureInPictureWindowControlling> pipController;
+@property (nonatomic, copy, nullable) void (^pipStateChanged)(BOOL active);
 @end
 
 NS_ASSUME_NONNULL_END

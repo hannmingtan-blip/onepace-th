@@ -41,6 +41,7 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     private var thaiTrackIDs: [String: String] = [:] // one per look used so far
     private var restyle = false                      // the look changed while attaching
     /// Set by the view when the picture is as small as on an upright phone.
+    private var inPiP = false { didSet { if inPiP != oldValue { applySubtitleStyle() } } }
     var smallPicture = false { didSet { if smallPicture != oldValue { applySubtitleStyle() } } }
 
     var isThaiAvailable: Bool { episode.map(ThaiSubs.hasThai) ?? false }
@@ -50,6 +51,9 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         super.init()
         player.delegate = self
         drawable.player = player
+        drawable.pipStateChanged = { [weak self] active in
+            MainActor.assumeIsolated { self?.inPiP = active }
+        }
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         try? AVAudioSession.sharedInstance().setActive(true)
         setUpRemote()
@@ -250,8 +254,9 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         guard thaiTask == nil else { restyle = true; return }
         let defaults = UserDefaults.standard
         let size = defaults.double(forKey: "opth-sub-size")
-        // A phone held upright shows a small picture, so its text must grow.
-        let scale = (size > 0 ? size : 1) * (smallPicture ? 1.5 : 1)
+        // Upright phones and picture in picture show a small picture, so its
+        // text must grow.
+        let scale = (size > 0 ? size : 1) * (inPiP ? 2 : smallPicture ? 1.5 : 1)
         let color = defaults.string(forKey: "opth-sub-color") ?? "white"
         let look = "\(color)-\(Int(scale * 100))"
         if let known = thaiTrackIDs[look] {

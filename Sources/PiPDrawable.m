@@ -21,6 +21,11 @@
     __weak typeof(self) weakSelf = self;
     return ^(id<VLCPictureInPictureWindowControlling> controller) {
         weakSelf.pipController = controller;
+        controller.stateChangeEventHandler = ^(BOOL active) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (weakSelf.pipStateChanged) weakSelf.pipStateChanged(active);
+            });
+        };
     };
 }
 

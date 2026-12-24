@@ -117,6 +117,7 @@ struct PlayerView: View {
                 .accessibilityIdentifier("close")
             HStack(spacing: 0) {
                 icon("pip.enter", tr("ภาพซ้อนภาพ", "Picture in Picture", lang)) { model.startPiP() }
+                    .accessibilityIdentifier("pip")
                 AirPlayButton().frame(width: 44, height: 44)
                     .accessibilityLabel(Text("AirPlay"))
             }
