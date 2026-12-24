@@ -215,7 +215,7 @@ def build(job):
     """Clean one episode; runs in a worker process."""
     name, thai_path, sources, out_path = job
     stats = collections.Counter()
-    thai = thai_events(thai_path)
+    thai = thai_events(thai_path) if os.path.exists(thai_path) else []
     times = {(s, e) for s, e, _ in thai}
     english = max((ass_events(p) for p in sources),
                   key=lambda c: len(times & {(e["Start"], e["End"]) for e in c}))
@@ -243,7 +243,10 @@ def main():
             key = re.sub("[^a-z0-9]", "", m[1].lower()) + "-" + str(int(m[2]))
             sources[key].append(os.path.join(english_dir, name))
     jobs = []
-    for name in sorted(os.listdir(thai_dir)):
+    # Episodes translated from scratch have no machine translation to clean.
+    fresh = {f[:-4] + ".ass" for f in os.listdir(os.path.join(HERE, "retranslated"))
+             if f.endswith(".txt")}
+    for name in sorted(fresh | set(os.listdir(thai_dir))):
         if name.endswith(".ass"):
             if not sources[name[:-4]]:
                 sys.exit(f"no English source for {name}")
