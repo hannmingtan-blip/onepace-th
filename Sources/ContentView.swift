@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Apple TV / Netflix / Crunchyroll-style browse: large title,
-/// arc shelves of episode cards, clean black interface.
+/// Clean Apple TV-style browse: arc list with season posters,
+/// tap an arc for its episode list. Pure black, minimal chrome.
 struct ContentView: View {
     @StateObject private var catalog = Catalog()
     @State private var search = ""
@@ -9,31 +9,25 @@ struct ContentView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 30) {
+                LazyVStack(alignment: .leading, spacing: 6) {
                     ForEach(filteredArcs) { arc in
-                        VStack(alignment: .leading, spacing: 12) {
-                            Text(arc.name)
-                                .font(.title3.bold())
-                                .padding(.horizontal, 20)
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                LazyHStack(spacing: 14) {
-                                    ForEach(arc.episodes) { ep in
-                                        NavigationLink(value: ep) {
-                                            EpisodeCard(episode: ep)
-                                        }
-                                        .buttonStyle(.plain)
-                                    }
-                                }
-                                .padding(.horizontal, 20)
-                            }
+                        NavigationLink(value: arc.name) {
+                            ArcRow(arc: arc)
                         }
+                        .buttonStyle(.plain)
                     }
                 }
-                .padding(.vertical, 16)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
             }
             .background(Color.black)
             .navigationTitle("One Pace TH")
             .searchable(text: $search, prompt: "ค้นหาภาค Search arcs")
+            .navigationDestination(for: String.self) { arcName in
+                if let arc = catalog.arcs.first(where: { $0.name == arcName }) {
+                    EpisodeListView(arc: arc)
+                }
+            }
             .navigationDestination(for: Episode.self) { ep in
                 PlayerView(episode: ep)
             }
@@ -45,10 +39,12 @@ struct ContentView: View {
                         Text(error).font(.footnote).opacity(0.7)
                         Button("ลองอีกครั้ง Retry") { Task { await catalog.load() } }
                     }
+                    .foregroundStyle(.white)
                 }
             }
             .task { await catalog.load() }
         }
+        .preferredColorScheme(.dark)
     }
 
     private var filteredArcs: [Arc] {
@@ -57,41 +53,108 @@ struct ContentView: View {
     }
 }
 
-struct EpisodeCard: View {
-    let episode: Episode
+enum Posters {
+    static let parts: [String: Int] = [
+        "Specials": 0, "Romance Dawn": 1, "Orange Town": 2, "Syrup Village": 3,
+        "Gaimon": 4, "Baratie": 5, "Arlong Park": 6,
+        "The Adventures of Buggy's Crew": 7, "Loguetown": 8,
+        "Reverse Mountain": 9, "Whisky Peak": 10,
+        "The Trials of Koby-Meppo": 11, "Little Garden": 12,
+        "Drum Island": 13, "Alabasta": 14, "Jaya": 15, "Skypiea": 16,
+        "Long Ring Long Land": 17, "Water Seven": 18, "Enies Lobby": 19,
+        "Post-Enies Lobby": 20, "Thriller Bark": 21,
+        "Sabaody Archipelago": 22, "Amazon Lily": 23, "Impel Down": 24,
+        "The Adventures of the Straw Hats": 25, "Marineford": 26,
+        "Post-War": 27, "Return to Sabaody": 28, "Fishman Island": 29,
+        "Punk Hazard": 30, "Dressrosa": 31, "Zou": 32,
+        "Whole Cake Island": 33, "Reverie": 34, "Wano": 35, "Egghead": 36
+    ]
+
+    static func url(for arcName: String, width: Int = 240) -> URL? {
+        guard let part = parts[arcName] else { return nil }
+        let raw = "raw.githubusercontent.com/ladyisatis/OnePaceOrganizer/main/posters/\(part)/poster.png"
+        return URL(string: "https://images.weserv.nl/?url=\(raw)&w=\(width)&output=jpg&q=80")
+    }
+}
+
+struct ArcRow: View {
+    let arc: Arc
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 14)
-                    .fill(LinearGradient(colors: [.indigo.opacity(0.8), .black],
-                                         startPoint: .topLeading, endPoint: .bottomTrailing))
-                Text("\(episode.number)")
-                    .font(.system(size: 44, weight: .heavy))
-                    .foregroundStyle(.white.opacity(0.9))
-                if ThaiSubs.hasThai(episode) {
-                    VStack {
-                        Spacer()
-                        HStack {
-                            Text("ซับไทย")
-                                .font(.caption2.bold())
-                                .padding(.horizontal, 8).padding(.vertical, 3)
-                                .background(.yellow, in: Capsule())
-                                .foregroundStyle(.black)
+        HStack(spacing: 16) {
+            AsyncImage(url: Posters.url(for: arc.name)) { image in
+                image.resizable().aspectRatio(contentMode: .fill)
+            } placeholder: {
+                Color.white.opacity(0.08)
+            }
+            .frame(width: 56, height: 80)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(arc.name)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(.white)
+                Text("\(arc.episodes.count) ตอน · เสียงญี่ปุ่น")
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.55))
+            }
+            Spacer()
+            Image(systemName: "chevron.right")
+                .font(.caption.bold())
+                .foregroundStyle(.white.opacity(0.35))
+        }
+        .padding(.vertical, 8)
+        .contentShape(Rectangle())
+    }
+}
+
+struct EpisodeListView: View {
+    let arc: Arc
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                AsyncImage(url: Posters.url(for: arc.name, width: 800)) { image in
+                    image.resizable().aspectRatio(contentMode: .fill)
+                } placeholder: {
+                    Color.white.opacity(0.08)
+                }
+                .frame(height: 220)
+                .frame(maxWidth: .infinity)
+                .clipped()
+
+                ForEach(arc.episodes) { ep in
+                    NavigationLink(value: ep) {
+                        HStack(spacing: 16) {
+                            Text("\(ep.number)")
+                                .font(.title3.bold().monospacedDigit())
+                                .foregroundStyle(.white.opacity(0.85))
+                                .frame(width: 44, alignment: .trailing)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(ep.title)
+                                    .font(.body.weight(.medium))
+                                    .foregroundStyle(.white)
+                                Text(ThaiSubs.hasThai(ep) ? "ซับไทย · เสียงญี่ปุ่น" : "เสียงญี่ปุ่น")
+                                    .font(.caption)
+                                    .foregroundStyle(.white.opacity(0.55))
+                            }
                             Spacer()
+                            Image(systemName: "play.circle.fill")
+                                .font(.title2)
+                                .foregroundStyle(.white.opacity(0.85))
                         }
-                        .padding(10)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 14)
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    Divider().overlay(Color.white.opacity(0.08))
+                        .padding(.leading, 80)
                 }
             }
-            .frame(width: 150, height: 210)
-            Text(episode.title)
-                .font(.subheadline.weight(.semibold))
-                .lineLimit(1)
-            Text("JP audio · clean")
-                .font(.caption)
-                .foregroundStyle(.secondary)
         }
-        .frame(width: 150)
+        .background(Color.black)
+        .navigationTitle(arc.name)
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
