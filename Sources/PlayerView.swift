@@ -304,25 +304,17 @@ struct PressScaleStyle: ButtonStyle {
 /// iOS 26/27 Liquid Glass where available, frosted material fallback.
 struct GlassCapsule: ViewModifier {
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            content.glassEffect(.regular, in: Capsule())
-        } else {
-            content
-                .background(.ultraThinMaterial, in: Capsule())
-                .overlay(Capsule().stroke(Color.white.opacity(0.14), lineWidth: 1))
-        }
+                    content
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay(Capsule().stroke(Color.white.opacity(0.14), lineWidth: 1))
     }
 }
 
 struct GlassCircle: ViewModifier {
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            content.glassEffect(.regular, in: Circle())
-        } else {
-            content
-                .background(.ultraThinMaterial, in: Circle())
-                .overlay(Circle().stroke(Color.white.opacity(0.14), lineWidth: 1))
-        }
+                    content
+        .background(.ultraThinMaterial, in: Circle())
+        .overlay(Circle().stroke(Color.white.opacity(0.14), lineWidth: 1))
     }
 }
 
@@ -366,7 +358,7 @@ final class PiPDrawable: NSObject, VLCDrawable, VLCPictureInPictureDrawable,
 
     func play() { player?.play() }
     func pause() { player?.pause() }
-    func seekBy(_ offset: Int64, completion: @escaping () -> Void) {
+    func seek(by offset: Int64, completion: @escaping () -> Void) {
         _ = player?.jump(withOffset: Int32(offset), completion: completion)
     }
     func mediaLength() -> Int64 { Int64(player?.media?.length.intValue ?? 0) }
@@ -425,7 +417,7 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
                 status = "กำลังหาไฟล์ Resolving stream…"
                 let stream = try await Catalog.resolveStream(ep)
                 status = "เชื่อมต่อ \(stream.host ?? "")\(stream.path)"
-                let media = VLCMedia(url: stream)
+                guard let media = VLCMedia(url: stream) else { throw URLError(.badURL) }
                 media.addOptions([
                     "network-caching": 1500,
                     "http-reconnect": true,
@@ -448,7 +440,7 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
 
     private func selectJapaneseAudio() {
         // Canonical MKV: Japanese audio track first
-        player.audioTracks.first?.selectedExclusively = true
+        player.audioTracks.first?.isSelectedExclusively = true
     }
 
     private func attachThaiSubs(_ ep: Episode) {
@@ -469,24 +461,24 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
             return
         }
         let tracks = player.textTracks
-        func isThai(_ t: VLCMediaPlayerTrack) -> Bool {
+        func isThai(_ t: VLCMediaPlayer.Track) -> Bool {
             t.trackName.lowercased().contains("thai") || (t.language ?? "") == "tha"
         }
-        func isEnglish(_ t: VLCMediaPlayerTrack) -> Bool {
+        func isEnglish(_ t: VLCMediaPlayer.Track) -> Bool {
             t.trackName.lowercased().contains("english") || (t.language ?? "") == "eng"
         }
         let thai = tracks.last(where: isThai) ?? tracks.last
         let english = tracks.first(where: isEnglish) ?? tracks.first
         switch mode {
         case "english":
-            english?.selectedExclusively = true
+            english?.isSelectedExclusively = true
         case "both":
-            var selected: [VLCMediaPlayerTrack] = []
+            var selected: [VLCMediaPlayer.Track] = []
             if let thai { selected.append(thai) }
             if let english, english !== thai { selected.append(english) }
             player.selectTextTracks(selected)
         default:
-            thai?.selectedExclusively = true
+            thai?.isSelectedExclusively = true
         }
     }
 
