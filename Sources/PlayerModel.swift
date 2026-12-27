@@ -185,6 +185,11 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
                     self.ignoreTimeUntil = Date().addingTimeInterval(0.7)
                 }
                 self.audioNames = self.player.audioTracks.enumerated().map(Self.audioName)
+                // Many videos with only Japanese audio have it tagged as English.
+                if self.audioNames.count == 1 {
+                    let lang = UserDefaults.standard.string(forKey: "opth-lang") ?? "th"
+                    self.audioNames = [tr("ญี่ปุ่น", "Japanese", lang)]
+                }
                 self.selectAudio(self.player.audioTracks.firstIndex(where: Self.isJapanese) ?? 0)
                 self.player.rate = self.rate
                 self.findIntro()
