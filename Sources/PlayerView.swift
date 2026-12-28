@@ -235,10 +235,12 @@ struct PlayerView: View {
         } label: { menuIcon("captions.bubble") }
             .accessibilityLabel(Text(tr("เสียงและซับไตเติล", "Audio and Subtitles", lang)))
             .accessibilityValue(Text(model.shownSubtitle.map {
+                let audio = model.audioNames.indices.contains(model.audioIndex)
+                    ? " · " + model.audioNames[model.audioIndex] : ""
                 switch $0 {
-                case .thai: return "ไทย"
-                case .english: return tr("อังกฤษ", "English", lang)
-                case .off: return tr("ปิด", "Off", lang)
+                case .thai: return "ไทย" + audio
+                case .english: return tr("อังกฤษ", "English", lang) + audio
+                case .off: return tr("ปิด", "Off", lang) + audio
                 }
             } ?? ""))
             .accessibilityIdentifier("tracks")

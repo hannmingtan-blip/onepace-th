@@ -86,7 +86,7 @@ final class ScreenTests: XCTestCase {
         shot("p3-portrait")
         checkFits("portrait")
         print("SUBTITLE \(app.buttons["tracks"].value ?? "nil")")
-        XCTAssertEqual(app.buttons["tracks"].value as? String, "ไทย", "Thai subtitles are not on")
+        XCTAssertEqual(app.buttons["tracks"].value as? String, "ไทย · ญี่ปุ่น", "not Thai subtitles on Japanese audio")
         let first = position.value as? String ?? "none"
         setPlaying(true)
         sleep(4)
@@ -128,7 +128,7 @@ final class ScreenTests: XCTestCase {
     }
 
     /// The chosen English dub comes back with the next episode, still with Thai
-    /// subtitles. Which audio is ticked shows only in the screenshot.
+    /// subtitles.
     func testDub() {
         app.launchArguments = ["-opth-lang", "th", "-opth-controls-seconds", "60", "-opth-last", "wano|1",
                                "-opth-audio", "eng"]
@@ -138,7 +138,7 @@ final class ScreenTests: XCTestCase {
         XCTAssertTrue(app.buttons["play-pause"].waitForExistence(timeout: 90))
         sleep(5)
         setPlaying(false)
-        XCTAssertEqual(app.buttons["tracks"].value as? String, "ไทย", "Thai subtitles are not on")
+        XCTAssertEqual(app.buttons["tracks"].value as? String, "ไทย · อังกฤษ", "not Thai subtitles on the English dub")
         app.buttons["tracks"].tap()
         XCTAssertTrue(app.buttons["ญี่ปุ่น"].firstMatch.waitForExistence(timeout: 8), "no choice of audio")
         shot("d1-dub")
