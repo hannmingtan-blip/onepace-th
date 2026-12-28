@@ -102,11 +102,19 @@ final class ScreenTests: XCTestCase {
         checkFits("landscape")
         // A menu must stay open while playing, after the controls have faded.
         let tracks = app.buttons["tracks"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        centre.tap()
-        tracks.tap()
+        let english = app.buttons["อังกฤษ"].firstMatch
+        setPlaying(true)
+        // On a slow Mac the controls can fade before the tap arrives, which
+        // then only brings them back: make sure the menu did open.
+        for _ in 0..<4 where !english.exists {
+            if label(of: "play-pause") == nil { centre.tap() }
+            tracks.tap()
+            _ = english.waitForExistence(timeout: 8)
+        }
+        XCTAssertTrue(english.exists, "menu did not open")
         sleep(30)
         shot("p5-tracks")
-        XCTAssertTrue(app.buttons["อังกฤษ"].firstMatch.exists, "menu closed by itself")
+        XCTAssertTrue(english.exists, "menu closed by itself")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.3)).tap()
         sleep(3)
         shot("p6-subtitles")

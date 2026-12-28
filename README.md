@@ -27,7 +27,9 @@ printed as JSON.
 
 To retranslate an episode, add `tools/retranslated/<arc>-<episode>.txt` with one
 Thai line per entry of `script_lines()`, in order. If an episode has two English
-scripts, start the file with `# <name of the one used>`.
+scripts, start the file with `# <name of the one used>`. If the video uses a script
+that is not in that repository, start it with `# timed` and write each line as
+`start,end,style,Thai`.
 
 ## Credits
 

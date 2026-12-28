@@ -166,6 +166,16 @@ def retranslated(path, english):
     return [(s, e, k, t) for (s, e, k, _), t in zip(source, lines)]
 
 
+def read_timed(path):
+    """Rows of a file headed "# timed": the video uses a script that is not in
+    the public repository, so each line carries its own start,end,style."""
+    with open(path, encoding="utf-8") as fh:
+        lines = fh.read().splitlines()
+    if lines[0] != "# timed":
+        return None
+    return [tuple(line.split(",", 3)) for line in lines[1:]]
+
+
 def script_lines(english):
     rows, seen = [], set()
     for event in english:
@@ -225,7 +235,8 @@ def build(job):
     stats = collections.Counter()
     thai = thai_events(thai_path) if os.path.exists(thai_path) else []
     fresh = os.path.join(HERE, "retranslated", name + ".txt")
-    if os.path.exists(fresh):
+    timed = read_timed(fresh) if os.path.exists(fresh) else None
+    if os.path.exists(fresh) and not timed:
         wanted = read_retranslated(fresh)[1]
         if wanted:
             sources = [p for p in sources if os.path.basename(p) == wanted]
@@ -235,7 +246,10 @@ def build(job):
     english = max((ass_events(p) for p in sources),
                   key=lambda c: len(times & {(e["Start"], e["End"]) for e in c}))
     missing = []
-    if os.path.exists(fresh):
+    if timed:
+        rows = timed
+        stats["retranslated"] += len(rows)
+    elif os.path.exists(fresh):
         rows = retranslated(fresh, english)
         stats["retranslated"] += len(rows)
     else:
