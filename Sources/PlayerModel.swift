@@ -3,7 +3,8 @@ import MediaPlayer
 import SwiftUI
 import VLCKit
 
-/// Plays One Pace MKVs with VLC: Japanese audio, bundled Thai subtitles.
+/// Plays One Pace MKVs with VLC: Japanese audio, or the dub where the video has
+/// one and the viewer chose it, and bundled Thai subtitles.
 @MainActor
 final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     enum SubtitleMode: String { case thai, english, off }
@@ -190,7 +191,7 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
                     let lang = UserDefaults.standard.string(forKey: "opth-lang") ?? "th"
                     self.audioNames = [tr("ญี่ปุ่น", "Japanese", lang)]
                 }
-                self.selectAudio(self.player.audioTracks.firstIndex(where: Self.isJapanese) ?? 0)
+                self.selectAudio(self.preferredAudio())
                 self.player.rate = self.rate
                 self.findIntro()
                 self.thaiFile = ThaiSubs.url(ep)
@@ -210,14 +211,39 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
             || track.trackName.lowercased().contains("japanese")
     }
 
+    private static func isEnglish(_ track: VLCMediaPlayer.Track) -> Bool {
+        ["eng", "en", "english"].contains((track.language ?? "").lowercased())
+            || track.trackName.lowercased().contains("english")
+    }
+
     private static func audioName(_ index: Int, _ track: VLCMediaPlayer.Track) -> String {
         let lang = UserDefaults.standard.string(forKey: "opth-lang") ?? "th"
         if isJapanese(track) { return tr("ญี่ปุ่น", "Japanese", lang) }
-        if ["eng", "en", "english"].contains((track.language ?? "").lowercased())
-            || track.trackName.lowercased().contains("english") {
-            return tr("อังกฤษ", "English", lang)
-        }
+        if isEnglish(track) { return tr("อังกฤษ", "English", lang) }
         return track.trackName.isEmpty ? "\(tr("เสียง", "Audio", lang)) \(index + 1)" : track.trackName
+    }
+
+    /// The language chosen last, else Japanese: not every video has a dub.
+    private func preferredAudio() -> Int {
+        let tracks = player.audioTracks
+        if tracks.count > 1, let wanted = UserDefaults.standard.string(forKey: "opth-audio"),
+           let match = tracks.firstIndex(where: { Self.audioKey($0) == wanted }) {
+            return match
+        }
+        return tracks.firstIndex(where: Self.isJapanese) ?? 0
+    }
+
+    private static func audioKey(_ track: VLCMediaPlayer.Track) -> String {
+        isJapanese(track) ? "jpn" : isEnglish(track) ? "eng" : (track.language ?? "").lowercased()
+    }
+
+    /// The viewer's own choice, kept for the next episodes. A video with one
+    /// track offers no choice, and its language tag is often wrong.
+    func chooseAudio(_ index: Int) {
+        selectAudio(index)
+        let tracks = player.audioTracks
+        guard tracks.count > 1, tracks.indices.contains(index) else { return }
+        UserDefaults.standard.set(Self.audioKey(tracks[index]), forKey: "opth-audio")
     }
 
     func selectAudio(_ index: Int) {

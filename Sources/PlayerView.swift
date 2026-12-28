@@ -229,7 +229,7 @@ struct PlayerView: View {
             }
             Section(tr("เสียง", "Audio", lang)) {
                 ForEach(Array(model.audioNames.enumerated()), id: \.offset) { i, name in
-                    choice(name, model.audioIndex == i) { model.selectAudio(i) }
+                    choice(name, model.audioIndex == i) { model.chooseAudio(i) }
                 }
             }
         } label: { menuIcon("captions.bubble") }

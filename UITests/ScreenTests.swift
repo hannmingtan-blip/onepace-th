@@ -127,6 +127,23 @@ final class ScreenTests: XCTestCase {
         XCTAssertTrue(app.buttons["play"].waitForExistence(timeout: 5))
     }
 
+    /// The chosen English dub comes back with the next episode, still with Thai
+    /// subtitles. Which audio is ticked shows only in the screenshot.
+    func testDub() {
+        app.launchArguments = ["-opth-lang", "th", "-opth-controls-seconds", "60", "-opth-last", "wano|1",
+                               "-opth-audio", "eng"]
+        app.launch()
+        XCTAssertTrue(app.buttons["play"].waitForExistence(timeout: 20))
+        app.buttons["play"].tap()
+        XCTAssertTrue(app.buttons["play-pause"].waitForExistence(timeout: 90))
+        sleep(5)
+        setPlaying(false)
+        XCTAssertEqual(app.buttons["tracks"].value as? String, "ไทย", "Thai subtitles are not on")
+        app.buttons["tracks"].tap()
+        XCTAssertTrue(app.buttons["ญี่ปุ่น"].firstMatch.waitForExistence(timeout: 8), "no choice of audio")
+        shot("d1-dub")
+    }
+
     /// Only iPad simulators have picture in picture, and they show the small
     /// window black: this only checks that it opens and nothing crashes.
     func testPiP() throws {
