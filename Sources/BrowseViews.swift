@@ -322,6 +322,7 @@ private struct GridPoster: View {
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage("opth-lang") private var lang = "th"
+    private let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
 
     var body: some View {
         NavigationStack {
@@ -333,6 +334,11 @@ struct SettingsView: View {
                     }
                 }
                 SubtitleSettings()
+                Section {} footer: {
+                    // For finding out what went wrong on a real device.
+                    Text("One Pace TH \(version) · PiP: \(PiPSubtitlesReport())")
+                        .accessibilityIdentifier("pip-report")
+                }
             }
             .navigationTitle(tr("ตั้งค่า", "Settings", lang))
             .navigationBarTitleDisplayMode(.inline)

@@ -29,7 +29,10 @@ jobs:
         include:
           - {id: new, runner: macos-26, device: "iPhone 17 Pro,OS=26.2"}
           - {id: ipad, runner: macos-26, device: "iPad Pro 11-inch (M5),OS=26.2", only: testPiP}
+          - {id: ipad27, runner: xcode-27, xcode: "27.2", device: "iPad Pro 11-inch (M5),OS=27.2", only: testPiP}
           - {id: small, runner: macos-15-intel, device: "iPhone SE (3rd generation),OS=18.6"}
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode || '26.3' }}.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
       - name: Test in the simulator

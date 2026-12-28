@@ -2,6 +2,7 @@
 #import <UIKit/UIKit.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
+#import "PiPDrawable.h"
 
 // In picture in picture, VLCKit draws the subtitles into each video frame with
 // Core Image on the GPU, which iOS denies to apps in the background: the small
@@ -9,6 +10,31 @@
 // blending of the subtitle's rectangle. (Core Image's own CPU mode works, but
 // stops the video for seconds on first use.)
 // Does nothing if a later VLCKit changes these classes.
+
+// What happened in picture in picture since the app started. Simulators show
+// the small window black, so this is what the UI test checks, and Settings
+// shows it because a real device can fail where a simulator does not.
+static BOOL patched;
+static NSUInteger frames, withText, drawn;
+static OSType lastFormat;
+static size_t lastWidth, lastHeight;
+static NSString *problem;
+
+NSString *PiPSubtitlesReport(void) {
+    @synchronized ([PiPDrawable class]) {
+        if (!patched) return @"not patched";
+        if (!frames) return @"no frames";
+        OSType code = CFSwapInt32HostToBig(lastFormat);
+        return [NSString stringWithFormat:@"%.4s %zux%zu, frames %lu, text %lu, drawn %lu%@", (const char *)&code, lastWidth, lastHeight,
+                (unsigned long)frames, (unsigned long)withText, (unsigned long)drawn,
+                problem ? [@", " stringByAppendingString:problem] : @""];
+    }
+}
+
+static CVPixelBufferRef failed(NSString *why) {
+    @synchronized ([PiPDrawable class]) { problem = why; }
+    return NULL;
+}
 
 /// Same layout as VLC's vout_display_place_t.
 typedef struct { int x, y; unsigned width, height; } Place;
@@ -160,11 +186,14 @@ static CVPixelBufferRef newFrame(OPTHPiPState *state) {
 }
 
 /// A new frame with the subtitles on it (the caller releases it), or NULL.
-static CVPixelBufferRef composite(id self, SEL command, id subpicture, CVPixelBufferRef buffer, const Place *place, CGSize display) {
-    if (!buffer || !subpicture || !place->width || !place->height) return NULL;
+static CVPixelBufferRef draw(id self, id subpicture, CVPixelBufferRef buffer, const Place *place, CGSize display) {
+    if (!buffer || !subpicture) return NULL;
     OSType format = CVPixelBufferGetPixelFormatType(buffer);
     NSArray *regions = ((NSArray *(*)(id, SEL))objc_msgSend)(subpicture, NSSelectorFromString(@"regions"));
-    if (!regions.count || !isSupported(format)) return NULL;
+    if (!regions.count) return NULL;
+    @synchronized ([PiPDrawable class]) { withText++; }
+    if (!isSupported(format)) return failed(@"format");
+    if (!place->width || !place->height) return failed(@"no place");
 
     static char key;
     OPTHPiPState *state = objc_getAssociatedObject(self, &key);
@@ -201,18 +230,18 @@ static CVPixelBufferRef composite(id self, SEL command, id subpicture, CVPixelBu
         state->display = display;
         state->overlays = overlays;
     }
-    if (!state->overlays.count) return NULL;
+    if (!state->overlays.count) return failed(@"no overlay");
 
     CVPixelBufferRef made = newFrame(state);
-    if (!made) return NULL;
+    if (!made) return failed(@"no buffer");
     if (CVPixelBufferLockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly) != kCVReturnSuccess) {
         CVPixelBufferRelease(made);
-        return NULL;
+        return failed(@"lock");
     }
     if (CVPixelBufferLockBaseAddress(made, 0) != kCVReturnSuccess) {
         CVPixelBufferUnlockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly);
         CVPixelBufferRelease(made);
-        return NULL;
+        return failed(@"lock");
     }
     if (format == kCVPixelFormatType_32BGRA) {
         uint8_t *base = CVPixelBufferGetBaseAddress(made);
@@ -239,6 +268,20 @@ static CVPixelBufferRef composite(id self, SEL command, id subpicture, CVPixelBu
     return made;
 }
 
+static CVPixelBufferRef composite(id self, SEL command, id subpicture, CVPixelBufferRef buffer, const Place *place, CGSize display) {
+    CVPixelBufferRef made = draw(self, subpicture, buffer, place, display);
+    @synchronized ([PiPDrawable class]) {
+        frames++;
+        if (made) drawn++;
+        if (buffer) {
+            lastFormat = CVPixelBufferGetPixelFormatType(buffer);
+            lastWidth = CVPixelBufferGetWidth(buffer);
+            lastHeight = CVPixelBufferGetHeight(buffer);
+        }
+    }
+    return made;
+}
+
 @interface OPTHPiPSubtitles : NSObject
 @end
 
@@ -255,6 +298,7 @@ static CVPixelBufferRef composite(id self, SEL command, id subpicture, CVPixelBu
         return;
     }
     method_setImplementation(method, (IMP)composite);
+    patched = YES;
 }
 
 @end

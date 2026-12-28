@@ -145,7 +145,7 @@ final class ScreenTests: XCTestCase {
     }
 
     /// Only iPad simulators have picture in picture, and they show the small
-    /// window black: this only checks that it opens and nothing crashes.
+    /// window black: the app counts the frames it drew subtitles into instead.
     func testPiP() throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "no picture in picture here")
         app.launchArguments = ["-opth-lang", "th", "-opth-controls-seconds", "60", "-opth-last", "wano|1", "-opth-progress",
@@ -159,12 +159,31 @@ final class ScreenTests: XCTestCase {
         app.buttons["pip"].tap()
         sleep(4)
         XCUIDevice.shared.press(.home)
-        for i in 1...2 {
-            sleep(4)
+        // Long enough for a line of dialogue, also on a slow Mac.
+        for i in 1...4 {
+            sleep(10)
             shot("i2-pip-\(i)")
         }
         // iOS reports an app in picture in picture as in the foreground.
         XCTAssertNotEqual(app.state, .notRunning, "stopped in picture in picture")
+        app.activate()
+        sleep(4)
+        for _ in 0..<4 where !app.buttons["settings"].isHittable {
+            if label(of: "close") == nil { centre.tap() }
+            if app.buttons["close"].waitForExistence(timeout: 5) { app.buttons["close"].tap() }
+            sleep(3)
+        }
+        app.buttons["settings"].tap()
+        let line = app.staticTexts["pip-report"]
+        XCTAssertTrue(line.waitForExistence(timeout: 10), "no report")
+        shot("i3-report")
+        let report = line.label
+        print("SUBTITLE \(report)")
+        func count(_ name: String) -> Int {
+            report.components(separatedBy: "\(name) ").last.flatMap { Int($0.prefix { $0.isNumber }) } ?? 0
+        }
+        XCTAssertGreaterThan(count("text"), 0, "no subtitles reached picture in picture: \(report)")
+        XCTAssertEqual(count("text"), count("drawn"), "subtitles not drawn: \(report)")
     }
 
     /// Read from a snapshot, so a button that just faded is not an error.

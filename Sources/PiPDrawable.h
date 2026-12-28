@@ -12,4 +12,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, nullable) void (^pipStateChanged)(BOOL active);
 @end
 
+/// How drawing the subtitles into the small window went, for Settings.
+NSString *PiPSubtitlesReport(void);
+
 NS_ASSUME_NONNULL_END
